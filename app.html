@@ -244,6 +244,13 @@
   .fd-chip em{font-style:normal;color:var(--text-3);margin-left:4px}
   .fd-chip.fd-on{background:var(--accent-soft);border-color:#cfdcff;color:var(--accent)}
   .fd-chip.fd-today{margin-left:auto}
+  /* 「更多 N 天 ▾ / 收起 ▴」：虚线框，和日期块区分开 */
+  .fd-more{
+    border:1px dashed var(--border);background:transparent;color:var(--text-2);
+    font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;cursor:pointer;
+    transition:all .15s;
+  }
+  .fd-more:hover{border-color:#cfdcff;color:var(--accent);background:var(--accent-soft)}
   .feed-item{font-size:12px;line-height:1.6;color:var(--text-2);font-variant-numeric:tabular-nums;
     padding-left:10px;position:relative;word-break:break-all}
   .feed-item::before{content:'';position:absolute;left:0;top:8px;width:4px;height:4px;border-radius:50%;background:var(--text-3)}
@@ -1658,6 +1665,8 @@ async function loadRedeem() {
 const LS_FEED = 'cb_feed_v2';          // v2：结构改为「按日期分桶」（旧键 cb_feed_v1 不再使用）
 const FEED_KEEP_DAYS = 30;             // 保留最近 30 个自然日（仅防 localStorage 写满；正常用不到）
 let feedDays = [];                     // [{ d: '2026-10-08', items: [ ... ] }, ...] 最新的在前
+let feedDaysOpen = false;              // 日期条是否已展开（本次会话内记住，v1.7.14）
+const FEED_DAYS_COLLAPSED = 6;         // 折叠时显示最近几天
 try {
   const raw = JSON.parse(localStorage.getItem(LS_FEED) || 'null');
   if (Array.isArray(raw) && raw.length && raw[0] && typeof raw[0] === 'object' && 'd' in raw[0]) {
@@ -1785,13 +1794,26 @@ function renderFeed() {
   }
 
   // 日期切换条：有历史才显示
+  // ⭐ 默认折叠（v1.7.14，老大 2026-11-30）：只显示最近 FEED_DAYS_COLLAPSED 天，
+  //   其余收进「更多 N 天 ▾」，点开才铺满。日期一多（十几二十个）会占掉整屏。
   const bar = $('feedDays');
   if (bar) {
     if (feedDays.length > 1) {
       bar.style.display = '';
-      bar.innerHTML = feedDays.map(d =>
+      const needFold = feedDays.length > FEED_DAYS_COLLAPSED;
+      let shown = (needFold && !feedDaysOpen) ? feedDays.slice(0, FEED_DAYS_COLLAPSED) : feedDays;
+      // 折叠时如果当前查看的是"更早的某一天"，也要把它带上，否则看不到自己在看哪天
+      if (needFold && !feedDaysOpen && feedViewDay !== today && !shown.some(x => x.d === feedViewDay)) {
+        const sel = feedDays.filter(x => x.d === feedViewDay)[0];
+        if (sel) shown = shown.concat([sel]);
+      }
+      bar.innerHTML = shown.map(d =>
         '<button class="fd-chip' + (d.d === feedViewDay ? ' fd-on' : '') + '" data-day="' + d.d + '">' +
         d.d.slice(5) + '<em>' + d.items.length + '</em></button>').join('') +
+        (needFold
+          ? '<button class="fd-more" data-more="1">'
+            + (feedDaysOpen ? '收起 ▴' : '更多 ' + (feedDays.length - FEED_DAYS_COLLAPSED) + ' 天 ▾') + '</button>'
+          : '') +
         '<button class="fd-chip fd-today' + (feedViewDay === today ? ' fd-on' : '') +
         '" data-day="' + today + '">今天</button>';
     } else {
@@ -1841,7 +1863,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.13';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.14';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
@@ -3699,6 +3721,11 @@ $('feedClear').addEventListener('click', () => {
 
 // 日期切换：点 chip 回看那一天的完整流水
 $('feedDays').addEventListener('click', (ev) => {
+  if (ev.target.closest('.fd-more')) {  // 「更多 / 收起」
+    feedDaysOpen = !feedDaysOpen;
+    renderFeed();
+    return;
+  }
   const chip = ev.target.closest('.fd-chip');
   if (!chip) return;
   feedViewDay = chip.dataset.day;
