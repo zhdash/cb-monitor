@@ -1801,7 +1801,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.3';   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.4';   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
@@ -3049,7 +3049,8 @@ async function midBandScan() {
             //   ⚠️ 只在【入池当天】生效：跨日的池子交给原有逻辑，避免早盘误清。
             watchSet.delete(code); delete watchEntry[code]; riseDrop++;
             autoDropWait.set(code, String(d.times[d.times.length - 1]));
-            feedPush(code, 'out', '连跌只剩 ' + strongDownCount(d) + ' 根（已收盘确认中途出现过上涨）');
+            feedPush(code, 'out', '连跌只剩 ' + strongDownCount(d) + ' 根｜'
+                                 + hmOf(String(d.times[settledEnd(d)])) + ' 那根已定稿，确认中途出现过上涨');
           }
         }
       }
@@ -3200,7 +3201,12 @@ async function autoWatchScan() {
         const ci = settledEnd(d);                  // 记【已定稿】那根，避免取样点落在会被修正的根上
         watchEntry[code] = String(d.times[ci >= 0 ? ci : d.times.length - 1]);
         added++;
-        feedPush(code, 'in', '连跌 ' + strongDownCount(d) + ' 根达标');
+        // ⭐ 流水里带上「依据哪根 K 线」（v1.7.4）：
+        //   行首的 t 是【本地墙钟】—— 即"这套页面下判断的那一刻"。在线版和本地版是两套独立引擎
+        //   （各自的定时器相位、各自的「三次一致」计数、各自的网络延迟），所以墙钟必然差几秒。
+        //   只有「依据的 K 线」是确定的、两边应当一致 —— 对上它，才知道差别是延迟还是真分歧。
+        feedPush(code, 'in', '连跌 ' + strongDownCount(d) + ' 根达标｜截至 '
+                             + hmOf(String(watchEntry[code])) + ' 那根');
       }
     }
     // 用快照遍历，避免遍历过程中删除元素
