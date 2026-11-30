@@ -1801,7 +1801,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.4';   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.5';   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
@@ -2575,9 +2575,31 @@ async function load() {
 //   ② pageshow(persisted=true) —— iOS/Safari 从 bfcache 恢复（这条路不一定发 visibilitychange）
 //   1 秒内重复触发只跑一次：真机上这两个事件常常成对到达。
 let lastResumeAt = 0;
+
+// ⭐ 屏幕常亮（v1.7.5）
+//   为什么加：手机锁屏后浏览器会挂起整个页面，所有定时器停摆 —— 判定只能等你回来才补跑。
+//   2026-11-30 惠城 123283：10:45 那根已达标，但直到 10:47:24（解锁回到页面那一刻）才入池。
+//   Wake Lock 能在「页面可见」期间阻止屏幕自动熄灭，挡住「放着不动自动锁屏」这条路径；
+//   手动锁屏 / 切到别的 App 仍然无法阻止（浏览器不给 JS 执行权，这不是代码能解决的）。
+let _wakeLock = null;
+async function keepScreenAwake() {
+  if (typeof navigator === 'undefined' || !('wakeLock' in navigator) || document.hidden) return;
+  try {
+    _wakeLock = await navigator.wakeLock.request('screen');
+    _wakeLock.addEventListener('release', () => { _wakeLock = null; scheduleRender(); });
+    scheduleRender();
+  } catch (e) { /* 不支持 / 被拒绝 / 电量策略 → 静默降级 */ }
+}
+
+// 距上次成功扫描过了多久（秒）—— 用来给"补判"的流水加注说明
+let _lastScanAt = 0, _resumeGapSec = 0;
+
 function resumeRefresh() {
   if (Date.now() - lastResumeAt < 1000) return;
   lastResumeAt = Date.now();
+  // ⭐ 记录"这次被挂起了多久"：回到前台后补判出来的进出，会在流水里注明，避免看起来像"莫名其妙慢了几分钟"
+  _resumeGapSec = _lastScanAt ? Math.round((Date.now() - _lastScanAt) / 1000) : 0;
+  keepScreenAwake();                                  // 解锁后重新申请屏幕常亮
   // ⭐ 清掉失败退避（v1.5.3）：上一次请求失败后会进入退避窗口，load() 与 ensureQuotesFresh()
   //    都会直接 return —— 回前台这一次补扫就白等了。清零后回前台必定尝试一次。
   _nextLoadAt = 0;
@@ -2862,6 +2884,7 @@ function renderAutoInfo() {
   if (outDropCount) msg += ' \u00b7 \u51fa\u699c\u5254\u9664 ' + outDropCount + ' \u53ea';
   if (lodDropCount) msg += ' \u00b7 \u7834\u4f4d\u5254\u9664 ' + lodDropCount + ' \u53ea';
   if (marketClosed()) msg += ' \u00b7 \u5df2\u6536\u76d8\uff0c\u81ea\u52a8\u626b\u63cf\u5df2\u6682\u505c';
+  else if (_wakeLock) msg += ' \u00b7 \u5c4f\u5e55\u5e38\u4eae';
   el.textContent = msg;
 }
 
@@ -3206,7 +3229,10 @@ async function autoWatchScan() {
         //   （各自的定时器相位、各自的「三次一致」计数、各自的网络延迟），所以墙钟必然差几秒。
         //   只有「依据的 K 线」是确定的、两边应当一致 —— 对上它，才知道差别是延迟还是真分歧。
         feedPush(code, 'in', '连跌 ' + strongDownCount(d) + ' 根达标｜截至 '
-                             + hmOf(String(watchEntry[code])) + ' 那根');
+                             + hmOf(String(watchEntry[code])) + ' 那根'
+                             + (_resumeGapSec >= 90
+                                 ? '（补判：页面曾被挂起 ' + Math.round(_resumeGapSec / 60) + ' 分钟）'
+                                 : ''));
       }
     }
     // 用快照遍历，避免遍历过程中删除元素
@@ -3233,6 +3259,8 @@ async function autoWatchScan() {
   midBandScan();      // 自选池变动后顺带刷新中轨触及状态
 
   lastScanHM = hhmmNow();
+  _lastScanAt = Date.now();
+  if (_resumeGapSec) setTimeout(() => { _resumeGapSec = 0; }, 0);   // 只给补判那一轮用
   if (errMsg) {
     lastScanMsg = ' \u00b7 \u626b\u63cf\u5931\u8d25';
   } else if (!added && !removed) {
@@ -3639,6 +3667,7 @@ try { startMidScan(); } catch (e) { console.error('startMidScan failed', e); }
 try { startScan60(); } catch (e) { console.error('startScan60 failed', e); }
 try { startBarTicks(); } catch (e) { console.error('startBarTicks failed', e); }
 try { startVersionCheck(); } catch (e) { console.error('startVersionCheck failed', e); }
+try { keepScreenAwake(); } catch (e) { console.error('keepScreenAwake failed', e); }
 load();
 try { if (!marketClosed() && watchSet.size) midBandScan(); } catch (e) { console.error('midBandScan failed', e); }
 // 恢复上次选中的转债
