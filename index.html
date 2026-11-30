@@ -264,6 +264,10 @@
   .auto-info{font-size:11px;color:var(--text-3);margin-left:auto}
   .watch-list{overflow-y:auto;max-height:640px;flex:1;padding:9px}
   .watch-col .watch-list{max-height:none;min-height:110px}
+  /* ⭐ 「5下跌 / 60下跌」列表【按数量全部展示】（v1.7.8，老大 2026-11-30）：
+     原来各断点都压成 min(4x vh, 220~300px)，手机上只露得下 3 条，其余要框内滚动。
+     现在取消所有上限 —— 池子里有几只就铺几只，页面整体滚动（要压缩空间就往下滚）。
+     ⛔ 别再给 .watch-col .watch-list 加 max-height：那会直接变回"只显示 3 条"。 */
   .watch-empty{padding:46px 14px;text-align:center;color:var(--text-3);font-size:12.5px;line-height:1.9}
   .watch-item{position:relative;padding:12px 34px 12px 14px;border-radius:10px;cursor:pointer;border:1px solid transparent;transition:all .12s;margin-bottom:7px}
   .watch-item:hover{background:#f7f9ff;border-color:var(--border)}
@@ -334,7 +338,7 @@
   @media (max-width:1024px){
     .stats{grid-template-columns:repeat(3,1fr)}
     .tbl-scroll{max-height:min(62vh,520px)}
-    .watch-col .watch-list{max-height:min(52vh,300px)}
+    .watch-col .watch-list{max-height:none}
   }
 
   @media (max-width:900px){
@@ -342,7 +346,7 @@
     .watch-col{flex-wrap:wrap}
     .card-watch,.card-watch60{flex:1 1 100%;min-height:0}
     .tbl-scroll{max-height:min(58vh,460px)}
-    .watch-col .watch-list{max-height:min(48vh,280px)}
+    .watch-col .watch-list{max-height:none}
   }
 
   /* ---------- 手机（横屏 / 大屏手机）---------- */
@@ -385,7 +389,7 @@
     tbody td{padding:9px 6px}
     .hide-sm{display:none}
     .tbl-scroll{max-height:min(56vh,420px)}
-    .watch-col .watch-list{max-height:min(46vh,260px)}
+    .watch-col .watch-list{max-height:none}
     .card-feed .feed-list{max-height:150px}
     /* 图表 */
     .chart-hd{padding:11px 12px 0}
@@ -469,7 +473,7 @@
     .stat{padding:8px 10px}
     .stat .v{font-size:16px}
     .tbl-scroll{max-height:min(62vh,300px)}
-    .watch-col .watch-list{max-height:min(52vh,220px)}
+    .watch-col .watch-list{max-height:none}
     .card-feed .feed-list{max-height:120px}
     #chart{height:240px}
     .chart-empty{height:240px}
@@ -480,19 +484,19 @@
   @supports (height:100dvh){
     @media (max-width:1024px){
       .tbl-scroll{max-height:min(62dvh,520px)}
-      .watch-col .watch-list{max-height:min(52dvh,300px)}
+      .watch-col .watch-list{max-height:none}
     }
     @media (max-width:900px){
       .tbl-scroll{max-height:min(58dvh,460px)}
-      .watch-col .watch-list{max-height:min(48dvh,280px)}
+      .watch-col .watch-list{max-height:none}
     }
     @media (max-width:768px){
       .tbl-scroll{max-height:min(56dvh,420px)}
-      .watch-col .watch-list{max-height:min(46dvh,260px)}
+      .watch-col .watch-list{max-height:none}
     }
     @media (orientation:landscape) and (max-height:560px){
       .tbl-scroll{max-height:min(62dvh,300px)}
-      .watch-col .watch-list{max-height:min(52dvh,220px)}
+      .watch-col .watch-list{max-height:none}
     }
   }
 
@@ -1822,7 +1826,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.7';   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.8';   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
