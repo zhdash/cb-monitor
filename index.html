@@ -216,6 +216,13 @@
      · 60下跌 现在是 .main 之后的独立卡片，自己补 14px 上边距 */
   .watch-col .card-feed{margin-top:0;flex:1 1 auto}
   #cardWatch60{margin-top:14px}
+  /* ⛔ 桌面不能沿用 .card-watch{flex:1 1 0} 的高度竞争（v1.7.12）：
+     流水卡进列后，它内容高（10 行 ≈ 330px），而 5下跌 是 flex-basis:0 + min-height:0，
+     会被压到 0 高、列表被 .card 的 overflow:hidden 直接裁掉 —— 表现就是「5下跌 里没有数据」。
+     ⇒ 桌面 >1240 让列内每张卡按【自身内容】定高（flex:0 0 auto），谁都不挤谁。 */
+  @media (min-width:1241px){
+    .watch-col > .card{flex:0 0 auto}
+  }
   /* 整日全量 ⇒ 条数可达数百，容器给足高度（内部滚动，不撑长整页） */
   .card-feed .feed-list{
     max-height:56vh;overflow-y:auto;padding:11px 14px;
@@ -1833,7 +1840,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.11';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.12';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
