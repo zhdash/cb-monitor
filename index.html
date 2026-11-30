@@ -1753,6 +1753,7 @@ function feedViewItems() {
 function renderFeed() {
   const el = $('feedList');
   if (!el) return;
+  const prevTop = el.scrollTop;          // ⭐ 重写 innerHTML 会把滚动位置清零，先记住（v1.7.7）
   const today = todayStr();
   feedViewDay = feedViewDay || today;
   const items = feedViewItems();
@@ -1791,6 +1792,26 @@ function renderFeed() {
     '<div class="feed-item ' + (x.a === 'in' ? 'fi-in' : 'fi-out') + '">' +
     '<b>' + x.t + '</b>' + x.n + '<i>' + (x.a === 'in' ? '入池' : '剔除') + '</i>' +
     (x.w ? '<span class="fw">' + x.w + '</span>' : '') + '</div>').join('');
+
+  // ⭐ 默认只看最新 10 条，其余"往下拉"看（v1.7.7）
+  //   为什么不写死高度（比如 320px）：理由文字长短不一、会换行，固定像素要么露 8 条、要么露 13 条。
+  //   这里直接量【前 10 条的真实高度】当作容器高度，超出部分内部滚动；不足 10 条则不限高。
+  const FEED_SHOW_N = 10;
+  const kids = el.children;
+  const n = Math.min(FEED_SHOW_N, kids.length);
+  if (kids.length > n && n > 0) {
+    const box = el.getBoundingClientRect();
+    const top = kids[0].getBoundingClientRect().top;
+    const bottom = kids[n - 1].getBoundingClientRect().bottom;
+    // 上下的内边距要算进去；再兜一层 56vh，避免大字号/窄屏时反而撑满屏
+    const pad = box.height - (kids[kids.length - 1].getBoundingClientRect().bottom - top);
+    const cap = Math.min((bottom - top) + Math.max(pad, 22), window.innerHeight * 0.56);
+    el.style.maxHeight = Math.round(cap) + 'px';
+  } else {
+    // ≤10 条：不限高（用 none 而不是空串 —— 空串会退回样式表里的 56vh/120px，小屏上会把内容裁掉）
+    el.style.maxHeight = 'none';
+  }
+  el.scrollTop = prevTop;                // 还原滚动位置：新条子插到顶部时不会把正在看的位置弹走
 }
 
 // ==================== 数据适配层：本机后端 / 静态直连 二选一 ====================
@@ -1801,7 +1822,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.6';   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.7';   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
