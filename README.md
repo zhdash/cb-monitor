@@ -152,6 +152,21 @@ python -m http.server 8022
 
 ## 变更记录
 
+### v1.7.13 —— 日期切换条从顶部挪到流水底部
+
+**需求**（老大 2026-11-30）：「把这些日期弄到底部，现在这样太碍眼。」
+
+历史日期一多（截图里 5 行、20 多个日期块）就顶在流水最上面，一进页面先看到一片按钮。
+
+**改法**
+- DOM：`#feedDays` 从 `#feedList` **之前**移到**之后**
+- CSS：`border-bottom + margin-bottom` → **`border-top + margin-top`**，内边距改 `8px 14px 10px`
+  （原来是 `9px 14px 2px`，那是给"顶在最上面"用的）
+
+**验证（部署版 · 1440×900 与 390×844）**
+- 卡片子节点顺序：`card-hd → feedList → feedDays` ✅
+- 计算样式：`border-top: dashed 1px`、`border-bottom: none`、`margin-top: 2px`、`padding: 8px 14px 10px` ✅
+
 ### v1.7.12 —— 修「桌面 5下跌 里看不到数据」
 
 **现象**（老大 2026-11-30 桌面截图）：互换位置后，5下跌 卡片只剩标题栏和「自动监控/立即扫描」那一行，
