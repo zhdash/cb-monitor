@@ -157,7 +157,11 @@
   .toolbar .cnt{font-size:12px;color:var(--text-3);white-space:nowrap;margin-left:auto}
 
   /* ---------- 表格 ---------- */
-  .tbl-scroll{overflow:auto;max-height:640px;flex:1;-webkit-overflow-scrolling:touch}
+  /* ⭐ 行情表【20 只全量铺开】（v1.7.18，老大 2026-12-01）：
+     原来 max-height:640px，前 20 只只露得下 14~16 只，剩下的要在框内往下拉。
+     现在取消所有断点的高度上限 —— 20 只一次看全，页面整体滚动。
+     ⛔ 别再给 .tbl-scroll 加回 max-height：那会直接变回"只展示一部分 + 框内下拉"。 */
+  .tbl-scroll{overflow:auto;max-height:none;flex:1;-webkit-overflow-scrolling:touch}
   table{width:100%;border-collapse:collapse;font-size:13px}
   thead th{
     position:sticky;top:0;z-index:2;background:#fbfcfe;color:var(--text-3);
@@ -358,7 +362,7 @@
 
   @media (max-width:1024px){
     .stats{grid-template-columns:repeat(3,1fr)}
-    .tbl-scroll{max-height:min(62vh,520px)}
+    .tbl-scroll{max-height:none}
     .watch-col .watch-list{max-height:none}
   }
 
@@ -367,7 +371,7 @@
     .watch-col{flex-wrap:wrap}
     .watch-col .card-feed{flex:1 1 100%}
     .card-watch,.card-watch60{flex:1 1 100%;min-height:0}
-    .tbl-scroll{max-height:min(58vh,460px)}
+    .tbl-scroll{max-height:none}
     .watch-col .watch-list{max-height:none}
   }
 
@@ -410,7 +414,7 @@
     thead th{padding:9px 6px;font-size:11px}
     tbody td{padding:9px 6px}
     .hide-sm{display:none}
-    .tbl-scroll{max-height:min(56vh,420px)}
+    .tbl-scroll{max-height:none}
     .watch-col .watch-list{max-height:none}
     .card-feed .feed-list{max-height:150px}
     /* 图表 */
@@ -494,7 +498,7 @@
     .stats{grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}
     .stat{padding:8px 10px}
     .stat .v{font-size:16px}
-    .tbl-scroll{max-height:min(62vh,300px)}
+    .tbl-scroll{max-height:none}
     .watch-col .watch-list{max-height:none}
     .card-feed .feed-list{max-height:120px}
     #chart{height:240px}
@@ -505,19 +509,19 @@
      用 dvh（动态视口高度）修正；不支持的浏览器保留上面的 vh 规则。 */
   @supports (height:100dvh){
     @media (max-width:1024px){
-      .tbl-scroll{max-height:min(62dvh,520px)}
+      .tbl-scroll{max-height:none}
       .watch-col .watch-list{max-height:none}
     }
     @media (max-width:900px){
-      .tbl-scroll{max-height:min(58dvh,460px)}
+      .tbl-scroll{max-height:none}
       .watch-col .watch-list{max-height:none}
     }
     @media (max-width:768px){
-      .tbl-scroll{max-height:min(56dvh,420px)}
+      .tbl-scroll{max-height:none}
       .watch-col .watch-list{max-height:none}
     }
     @media (orientation:landscape) and (max-height:560px){
-      .tbl-scroll{max-height:min(62dvh,300px)}
+      .tbl-scroll{max-height:none}
       .watch-col .watch-list{max-height:none}
     }
   }
@@ -1863,7 +1867,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.17';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.18';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
