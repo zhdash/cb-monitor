@@ -286,6 +286,21 @@
     background:#eef4ff;border:1px solid #cfdcff;padding:2px 9px 2px 8px;border-radius:999px}
   .auto-wrap.auto-on::before{content:'';width:6px;height:6px;border-radius:50%;background:#22b573;flex:0 0 auto}
   .auto-info{font-size:11px;color:var(--text-3);margin-left:auto}
+  /* ---------- 扫描计时（v1.7.20）---------- */
+  /* 点「上次扫描 …」展开：每轮 → 开始时刻 / 耗时 / 距上一轮结束的空档 / 结果。
+     空档 >25s 标橙：说明这一轮根本没被定时器按时触发（页面被冻结 / 后台节流）；
+     耗时 >10s 标橙：说明这一轮是请求慢，不是调度慢。两者一眼能区分。 */
+  .scan-log{
+    max-height:190px;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+    padding:7px 12px 9px;border-bottom:1px solid var(--border-2);background:#fbfcfe;
+    font-family:ui-monospace,Consolas,Menlo,monospace;font-size:11px;line-height:1.8;color:var(--text-2);
+  }
+  .scan-log .r{display:flex;gap:8px;white-space:nowrap}
+  .scan-log .r.ttl{color:var(--text-3);font-family:inherit;font-size:11px;margin-bottom:3px}
+  .scan-log .r .g{margin-left:auto;color:var(--text-3)}
+  .scan-log .r.warn{color:#b45309}
+  .scan-log .r.err{color:#c0392b}
+  .scan-log .r.sk{color:#8a94a6}
   .watch-list{overflow-y:auto;max-height:640px;flex:1;padding:9px}
   .watch-col .watch-list{max-height:none;min-height:110px}
   /* ⭐ 「5下跌 / 60下跌」列表【按数量全部展示】（v1.7.8，老大 2026-11-30）：
@@ -655,6 +670,7 @@
         <button id="autoScan" class="kbtn" title="立即扫描一次">立即扫描</button>
         <span id="autoInfo" class="auto-info">未扫描</span>
       </div>
+      <div id="scanLog" class="scan-log" style="display:none"></div>
       <div class="watch-list" id="watchList"></div>
     </div>
 
@@ -1872,7 +1888,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.19';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.20';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
@@ -2681,7 +2697,7 @@ function resumeRefresh() {
       runAutoScan();
     }
     try { if (watchSet.size) midBandScan(); } catch (e) { console.error('resume midBandScan failed', e); }
-    try { if (watch60.size) scan60Watch(); } catch (e) { console.error('resume scan60Watch failed', e); }
+    try { if (watch60.size) runScan60(); } catch (e) { console.error('resume scan60Watch failed', e); }
   });
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeRefresh(); });
@@ -2964,7 +2980,72 @@ function renderAutoInfo() {
   if (lodDropCount) msg += ' \u00b7 \u7834\u4f4d\u5254\u9664 ' + lodDropCount + ' \u53ea';
   if (marketClosed()) msg += ' \u00b7 \u5df2\u6536\u76d8\uff0c\u81ea\u52a8\u626b\u63cf\u5df2\u6682\u505c';
   else if (_wakeLock) msg += ' \u00b7 \u5c4f\u5e55\u5e38\u4eae';
+  if (_lastScan5mMs > 0) msg += ' \u00b7 \u672c\u8f6e ' + fmtDur(_lastScan5mMs);
   el.textContent = msg;
+  el.title = '\u70b9\u5f00\u770b\u626b\u63cf\u8ba1\u65f6\uff08\u6bcf\u8f6e\u8017\u65f6 / \u7a7a\u6321\uff09';
+  el.style.cursor = 'pointer';
+}
+
+// ==================== 扫描计时埋点（v1.7.20，老大 2026-12-01）====================
+// 为什么加：13:51:32 三江「连跌 2 根达标｜截至 13:50 那根」比应出的时刻晚了 76 秒，
+//   但两种原因分不清：① 页面不在前台 → 定时器被冻结/降频，这一轮压根没被按时触发；
+//                 ② 这一轮被请求卡住 → 单飞锁把后续 tick 全跳过。
+// 区分办法：把「空档」和「耗时」分开记 ——
+//   空档 = 本轮开始 − 上轮结束。**空档大 ⇒ 调度问题（①）；耗时大 ⇒ 请求问题（②）**。
+const LS_SCANLOG = 'cbScanLog_v1';
+const SCAN_LOG_MAX = 80;
+let scanLog = [];
+// ⚠️ 5m 与 60m 是两套独立周期（10s / 30s），"空档"必须按类型各自算 ——
+//    混在一起算会把 60m 的空档算成"距上一轮 5m 结束"，永远是个无意义的小数。
+const SCAN_RULE = {
+  '5m':  { every: 10000, gapWarn: 25000, msWarn: 10000 },   // 10 秒一轮，空档 >25s 异常
+  '60m': { every: 30000, gapWarn: 45000, msWarn: 20000 }    // 30 秒一轮，空档 >45s 异常
+};
+let _lastScanEnd = { '5m': 0, '60m': 0 }, _lastScan5mMs = 0, _lastScan60Ms = 0;
+try { scanLog = JSON.parse(localStorage.getItem(LS_SCANLOG) || '[]') || []; } catch (e) { scanLog = []; }
+
+function hmsOf(ms) {
+  const d = new Date(ms);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+}
+function fmtDur(ms) { return (ms === null || ms === undefined || ms < 0) ? '—' : (ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : Math.round(ms) + 'ms'); }
+
+function scanRecord(o) {
+  const t1 = o.t1 || Date.now(), t0 = o.t0 || t1;
+  const prevEnd = _lastScanEnd[o.k] || 0;
+  const gap = (!o.sk && prevEnd) ? (t0 - prevEnd) : -1;
+  if (!o.sk) {
+    _lastScanEnd[o.k] = t1;
+    if (o.k === '60m') _lastScan60Ms = t1 - t0; else _lastScan5mMs = t1 - t0;
+  }
+  scanLog.push({ k: o.k, a: hmsOf(t0), d: o.sk ? -1 : (t1 - t0), g: gap,
+                 i: o.i || 0, u: o.u || 0, sk: o.sk ? 1 : 0, er: o.er ? String(o.er).slice(0, 42) : '' });
+  if (scanLog.length > SCAN_LOG_MAX) scanLog = scanLog.slice(-SCAN_LOG_MAX);
+  try { localStorage.setItem(LS_SCANLOG, JSON.stringify(scanLog)); } catch (e) { /* 隐私模式/配额满 → 只影响记录 */ }
+  if (o.k === '5m') renderAutoInfo();
+  renderScanLog();
+}
+
+function renderScanLog() {
+  const el = $('scanLog');
+  if (!el || el.style.display === 'none') return;
+  const rows = scanLog.slice(-40).reverse().map(r => {
+    if (r.sk) return '<div class="r sk"><span>' + r.a + '</span><span>' + r.k + '</span><span class="g">跳过 · 上一轮还没结束</span></div>';
+    const rule = SCAN_RULE[r.k] || SCAN_RULE['5m'];
+    const warn = (r.d > rule.msWarn) || (r.g > rule.gapWarn);
+    const cls = r.er ? 'r err' : (warn ? 'r warn' : 'r');
+    const res = r.er ? ('失败 ' + r.er) : ('+' + (r.i || 0) + '/-' + (r.u || 0));
+    return '<div class="' + cls + '"><span>' + r.a + '</span><span>' + r.k + '</span><span>' + fmtDur(r.d) + '</span>'
+         + '<span class="g">空档 ' + fmtDur(r.g) + ' · ' + res + '</span></div>';
+  }).join('');
+  el.innerHTML = '<div class="r ttl">扫描计时 · 最近 ' + Math.min(scanLog.length, 40) + ' 轮（空档或耗时异常标橙 · 再点「上次扫描」收起）</div>' + rows;
+}
+
+function toggleScanLog() {
+  const el = $('scanLog');
+  if (!el) return;
+  el.style.display = (el.style.display === 'none') ? 'block' : 'none';
+  if (el.style.display === 'block') renderScanLog();
 }
 
 // 第 i 根的「中轨状态」：'touch'（区间覆盖中轨 = 碰到/摸到）| 'below'（收盘在中轨下方）| null
@@ -3349,6 +3430,7 @@ async function autoWatchScan() {
                 + (removed ? ' \u00b7 \u79fb\u9664 ' + removed + ' \u53ea' : '');
   }
   renderAutoInfo();
+  return { i: added, u: removed };   // v1.7.20：给外层计时埋点用
 }
 
 // ==================== 60下跌 自选池 ====================
@@ -3533,7 +3615,7 @@ function scheduleLoop(fn, ms) {
 let w60Timer = null;
 function startScan60() {
   if (w60Timer) clearInterval(w60Timer);
-  w60Timer = scheduleLoop(scan60Watch, W60_WIN);
+  w60Timer = scheduleLoop(runScan60, W60_WIN);          // v1.7.20：走计时包装
 }
 
 let autoTimer = null;
@@ -3541,12 +3623,29 @@ let autoTimer = null;
 //   不加锁会重复入池/重复写流水。
 let _autoScanBusy = false;
 function runAutoScan() {
-  if (_autoScanBusy) return Promise.resolve();
+  if (_autoScanBusy) { scanRecord({ k: '5m', sk: 1 }); return Promise.resolve(); }   // v1.7.20：跳过也记一笔
   _autoScanBusy = true;
+  const t0 = Date.now();
   return Promise.resolve()
     .then(() => autoWatchScan())
-    .catch(e => console.error('autoWatchScan failed', e))
+    .then(r => scanRecord({ k: '5m', t0: t0, t1: Date.now(), i: r && r.i, u: r && r.u }))
+    .catch(e => {
+      scanRecord({ k: '5m', t0: t0, t1: Date.now(), er: (e && e.message) || e });
+      console.error('autoWatchScan failed', e);
+    })
     .finally(() => { _autoScanBusy = false; });
+}
+// 60下跌 同样计时（v1.7.20）
+function runScan60() {
+  if (w60Busy) { scanRecord({ k: '60m', sk: 1 }); return Promise.resolve(); }
+  const t0 = Date.now();
+  return Promise.resolve()
+    .then(() => scan60Watch())
+    .then(() => scanRecord({ k: '60m', t0: t0, t1: Date.now() }))
+    .catch(e => {
+      scanRecord({ k: '60m', t0: t0, t1: Date.now(), er: (e && e.message) || e });
+      console.error('scan60Watch failed', e);
+    });
 }
 function startAutoWatch() {
   if (autoTimer) clearInterval(autoTimer);
@@ -3711,8 +3810,10 @@ $('refreshSel').addEventListener('change', () => {
   if (refreshSec > 0) load();   // 切换后立即刷一次
 });
 $('manualBtn').addEventListener('click', load);
-$('autoScan').addEventListener('click', () => { autoWatchScan(); midBandScan(); });
-$('w60Scan').addEventListener('click', () => scan60Watch());
+$('autoScan').addEventListener('click', () => { runAutoScan(); midBandScan(); });
+// 点状态栏那一行 → 展开/收起扫描计时面板（v1.7.20）
+$('autoInfo').addEventListener('click', toggleScanLog);
+$('w60Scan').addEventListener('click', () => runScan60());
 setTfButtons();
 $('tfSeg').addEventListener('click', (ev) => {
   const b = ev.target.closest('.tf-btn');
