@@ -1863,7 +1863,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.16';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.17';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
@@ -3642,6 +3642,16 @@ function applySchedule() {
 //   2026-11-26 实例：在线页面停在 v1.6.0（两次读数），13:35:16 就把还没定稿的 K 线判了，
 //   把满坤误剔（"中途已出现上涨"），而本地用新版判出的是正确的 2 根连跌。
 // 做法：读同目录的 ver.txt，与 APP_VER 不一致就提示并自动刷新。
+// v1.7.17 加固：发布是「逐文件上传」，必然存在「页面已换、ver.txt 还是旧的」这种半新半旧窗口；
+//   2026-12-01 实例：线上 app.html=v1.7.16 而 ver.txt/index.html 停在 v1.7.15，
+//   旧逻辑每次加载都判「有新版本」→ 刷新后照样不一致 → 无限自动刷新，页面根本用不了。
+// 两道闸，任一道命中就只记日志、不刷新：
+//   ① ver.txt 版本不比当前新（低于或等于）→ 刷新也回不到别处，纯属漏传/CDN 缓存旧文件；
+//   ② 同一目标版本本标签页只自动刷新一次（sessionStorage 记账），再不一致就停手，绝不循环。
+function verRank(v) {
+  const m = /v?(\d+)\.(\d+)\.(\d+)/.exec(String(v || ''));
+  return m ? (+m[1]) * 10000 + (+m[2]) * 100 + (+m[3]) : -1;
+}
 let _verTimer = null, _verReload = false;
 async function checkVersion() {
   if (_verReload) return;
@@ -3650,6 +3660,18 @@ async function checkVersion() {
     if (!r.ok) return;
     const v = (await r.text()).trim();
     if (!v || v === APP_VER) return;
+    const cur = verRank(APP_VER), tgt = verRank(v);
+    if (tgt >= 0 && cur >= 0 && tgt <= cur) {
+      console.warn('[可转债监控] ver.txt 落后于页面（ver.txt=' + v + '，页面=' + APP_VER + '），不自动刷新');
+      return;
+    }
+    let tried = '';
+    try { tried = sessionStorage.getItem('cbVerTry') || ''; } catch (e) {}
+    if (tried === v) {
+      console.warn('[可转债监控] ' + v + ' 已自动刷新过一次仍不一致（页面=' + APP_VER + '），停止重试');
+      return;
+    }
+    try { sessionStorage.setItem('cbVerTry', v); } catch (e) {}
     _verReload = true;
     const el = document.getElementById('verTip');
     const nv = document.getElementById('verNew');
