@@ -486,8 +486,13 @@
     .watch-item:hover{background:transparent;border-color:transparent}
     .watch-item:active{background:rgba(47,95,224,.07)}
     .btn:active,.kbtn:active,.tf-btn:active{transform:scale(.95)}
-    /* 内层滚动区自己吞掉手势 —— 否则在表格/自选里竖滑会把整页一起拖走（iOS 橡皮筋） */
-    .tbl-scroll,.watch-list,.feed-list{overscroll-behavior:contain}
+    /* ⭐ v1.7.19（老大 2026-12-01）：这条只管【真正会滚动的内层容器】。
+       `overscroll-behavior:contain` 会让手势在这一层「断掉」、不再传给页面 ——
+       以前 .tbl-scroll / .watch-list 自己有 max-height 能滚，这样写是为了防 iOS 橡皮筋。
+       但 v1.7.8 / v1.7.18 已把这两个容器的 max-height 取消（改成整页滚动），
+       它们不再可滚，「吞手势」就变成了【手指放在表格上整页划不动】。
+       ⛔ 别再给 .tbl-scroll / .watch-list 加回去：只有 .feed-list 至今仍在内部滚动（max-height:56vh）。 */
+    .feed-list{overscroll-behavior:contain}
     .chips{overscroll-behavior-x:contain}
   }
 
@@ -1867,7 +1872,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.18';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.19';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';

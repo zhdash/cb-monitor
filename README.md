@@ -152,6 +152,41 @@ python -m http.server 8022
 
 ## 变更记录
 
+### v1.7.19 —— 修手机端「划到一半划不动」：触屏的 `overscroll-behavior:contain` 把手势吞了
+
+**现象**（老大 2026-12-01 11:13，手机在线版）：行情表划到第 18 名就再也划不下去，**电脑版正常**。
+
+**核实（无头 Chrome 实测 420×900）**
+| 指标 | 实测 |
+|---|---|
+| `#tbody` 行数 | **20**（数据完整） |
+| `.tbl-scroll` 高度 / `scrollHeight` | 893 / 893（**没有被裁切**） |
+| `document.scrollHeight` | **3338**（页面能滚，还有 2500+px 内容） |
+
+⇒ 不是数据缺失、不是容器裁切、页面也能滚。**是手势被拦在了表格这一层。**
+
+**根因**：`@media (hover:none)`（只对触屏生效，桌面不匹配）里有
+
+```css
+.tbl-scroll,.watch-list,.feed-list{overscroll-behavior:contain}
+```
+
+这条注释写着「内层滚动区自己吞掉手势」。它当初是对的 —— 那时 `.tbl-scroll` 有 `max-height:640px`、自己能滚。
+但 **v1.7.8 / v1.7.18 已经把 `.tbl-scroll`、`.watch-list` 的 `max-height` 全取消**（改成整页滚动），
+两个容器不再可滚，`contain` 就只剩「禁止把滚动传给页面」这个副作用 —— 手指落在表格上，整页一动不动。
+表格是通栏的，手机上几乎没有别的地方可以落指，**表现就是彻底划不动**。
+
+**改法**：这条规则只保留真正还在内部滚动的 `.feed-list`（`max-height:56vh`，手机端 150px）。
+
+```css
+.feed-list{overscroll-behavior:contain}
+```
+
+`.tbl-scroll` / `.watch-list` 改回默认 `auto`，手势正常传给页面。
+
+**⛔ 别再给 `.tbl-scroll` / `.watch-list` 加 `overscroll-behavior:contain`** ——
+它们现在不滚，加了就只有「吞手势」这一个作用，没有收益。
+
 ### v1.7.18 —— 行情表 20 只全量铺开，取消框内下拉
 
 **现象**（老大 2026-12-01）：行情表只露得下十几只，剩下几只必须在表格框里往下滚才看得到。
