@@ -456,24 +456,35 @@
     .chart-empty{height:280px}
   }
 
-  /* ---------- 小屏手机（iPhone SE / 360px 级）---------- */
-  @media (max-width:400px){
-    .col-price{display:none}                   /* 现价也让位，保证不裁切 */
+  /* ---------- 小屏手机（≤400px）：现价必须保留（v1.7.21，老大 2026-12-02）----------
+     原来这里给 `.col-price` 设了「display:none」把现价整列砍掉了 —— 老大手机上根本看不到现价。
+     现价是日内交易第一眼要看的东西，不能省。腾空间的办法换成「砍排名列 + 压内边距 + 缩涨跌徽章」：
+       · 排名列 26px：排序已经由成交额/涨跌幅列表达，砍掉不丢信息
+       · .chg-badge 原来 min-width:70px + 左右各 8px 内边距 = 86px 硬底，压到 0/5px
+       · th/td 左右内边距 4px → 2px，六列共省约 24px
+     目标：390px 宽下 tblW ≤ 容器宽，不出现横向滚动。 */
+  @media (max-width:480px){
     .stats{gap:8px}
     .stat{padding:9px 10px}
     .stat .v{font-size:16px}
-    table{font-size:11px}
-    thead th{font-size:10px}
+    table{font-size:10.5px}
+    thead th{padding:7px 2px;font-size:10px}
+    tbody td{padding:8px 2px}
+    .chg-badge{min-width:0;padding:2px 5px;font-size:10.5px;border-radius:6px}
+    .col-k{display:none}          /* 点整行同样能打开 K 线（tbody click 已绑定），这一列白占 43px */
     footer{font-size:10.5px}
   }
-
-  /* ---------- 极窄屏（320px 级）：再去掉排名列，保证表格不横向滚动 ---------- */
-  @media (max-width:360px){
+  /* 再窄一档：排名列让位给现价（排序本身已由成交额/涨跌幅表达，不丢信息） */
+  @media (max-width:400px){
     .col-rank{display:none}
-    table{font-size:10.5px}
-    thead th{padding:7px 3px}
-    tbody td{padding:8px 3px}
-    .chg-badge{padding:2px 4px}
+  }
+
+  /* ---------- 极窄屏（320~360px）：再压字号，保证不横向滚动 ---------- */
+  @media (max-width:360px){
+    table{font-size:10px}
+    thead th{padding:6px 2px;font-size:9.5px}
+    tbody td{padding:7px 2px}
+    .chg-badge{padding:2px 4px;font-size:10px}
     body{padding-left:max(8px,env(safe-area-inset-left));
          padding-right:max(8px,env(safe-area-inset-right))}
   }
@@ -646,7 +657,7 @@
               <th data-sort="volume" class="col-vol hide-xs" title="点击排序">成交量</th>
               <th class="hide-sm nosort">最高</th>
               <th class="hide-sm nosort">最低</th>
-              <th class="nosort">K线</th>
+              <th class="nosort col-k">K线</th>
             </tr>
           </thead>
           <tbody id="tbody">
@@ -1025,7 +1036,7 @@ function buildRow(r, i) {
     '<td class="num col-vol hide-xs"></td>' +
     '<td class="num hide-sm"></td>' +
     '<td class="num hide-sm"></td>' +
-    '<td><button class="kbtn" data-code="' + r.code + '">K线</button></td>';
+    '<td class="col-k"><button class="kbtn" data-code="' + r.code + '">K线</button></td>';
   return {
     tr: tr,
     chk: tr.children[0].firstElementChild,
@@ -1888,7 +1899,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.20';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.21';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
