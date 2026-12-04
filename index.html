@@ -689,9 +689,9 @@
         <div class="card-hd">
           <div class="t">5下跌进出流水
             <span class="n" id="feedCnt">0</span>
-            <span class="feed-note">整日全量 · 一条不删</span>
+            <span class="feed-note">当天全量 · 一条不删 · 不存历史</span>
           </div>
-          <button id="feedClear" class="kbtn" title="清空当天流水（历史日期不受影响）">清空当天</button>
+          <button id="feedClear" class="kbtn" title="清空当天的流水记录">清空当天</button>
         </div>
         <div class="feed-list" id="feedList"></div>
         <div class="feed-days" id="feedDays" style="display:none"></div>
@@ -1694,15 +1694,17 @@ async function loadRedeem() {
 // ⭐ 2026-10-08 改：**记录一整天、一条都不删**。
 //   旧口径：只留最近 40 条（FEED_MAX = 40，超出即丢弃最老的）—— 一个活跃交易日进出上百次，
 //           上午的记录到下午就没了，收盘后完全查不到当天全貌。
-//   新口径：**按「自然日」分桶**，当天所有进出全部保留（不限条数）；
-//           跨天自动换新桶，旧的一天原样留在 localStorage 里可翻看。
-//   ⚠️ 唯一的上限是浏览器 localStorage（约 5MB）：一条记录约 90 字节、按一天 300 条算约 27KB，
-//      连存一个月也才 ~0.8MB，实际不会顶到；万一写满（QuotaExceeded）会自动丢弃最老的那一天并重试。
-const LS_FEED = 'cb_feed_v2';          // v2：结构改为「按日期分桶」（旧键 cb_feed_v1 不再使用）
-const FEED_KEEP_DAYS = 30;             // 保留最近 30 个自然日（仅防 localStorage 写满；正常用不到）
+//   新口径：**当天所有进出全部保留**（不限条数）。
+//   ⭐ 2026-12-04 老大要求：**只保留当天**，历史一律不保存 —— 跨天直接重置，不落盘、不翻看。
+//      为什么：日期条在手机上占地方，而跨天回看的需求本来就没有（日内交易，赚到就走）。
+//      ⇒ 启动时先把 localStorage 里非今天的桶全部删掉；换桶时直接重置为 `[今天]`，不再 unshift 保留旧桶。
+//   ⚠️ 上限是浏览器 localStorage（约 5MB），只存一天根本顶不到；万一写满（QuotaExceeded）
+//      会自动丢弃最老的那一天并重试（现在只剩一天，等于放弃写入，不影响页面运行）。
+const LS_FEED = 'cb_feed_v2';          // v2：按日期分桶（旧键 cb_feed_v1 不再使用）
+const FEED_KEEP_DAYS = 1;              // ⭐ v1.7.23：只留当天（原来 30 天）
+const FEED_DAYS_COLLAPSED = 6;         // 折叠时显示最近几天（现在只剩一天，这条已用不上，保留不报错）
 let feedDays = [];                     // [{ d: '2026-10-08', items: [ ... ] }, ...] 最新的在前
 let feedDaysOpen = false;              // 日期条是否已展开（本次会话内记住，v1.7.14）
-const FEED_DAYS_COLLAPSED = 6;         // 折叠时显示最近几天
 try {
   const raw = JSON.parse(localStorage.getItem(LS_FEED) || 'null');
   if (Array.isArray(raw) && raw.length && raw[0] && typeof raw[0] === 'object' && 'd' in raw[0]) {
@@ -1710,6 +1712,18 @@ try {
   }
 } catch (e) { feedDays = []; }
 if (!Array.isArray(feedDays)) feedDays = [];
+// ⭐ v1.7.23：读到旧数据先把「非今天」的桶全部丢掉，并立刻回写 —— 老版本攒下的几十天数据当场释放
+(function pruneFeedToToday() {
+  const t = todayStr();
+  const keep = feedDays.filter(x => x && x.d === t);
+  if (keep.length !== feedDays.length) {
+    feedDays = keep;
+    try {
+      if (keep.length) localStorage.setItem(LS_FEED, JSON.stringify(keep));
+      else localStorage.removeItem(LS_FEED);
+    } catch (e) { /* 写不进去也不影响运行 */ }
+  }
+})();
 
 function todayStr(d) {
   const x = d || new Date(), p = v => String(v).padStart(2, '0');
@@ -1719,7 +1733,8 @@ function todayStr(d) {
 // 取（并按需创建）今天那一天的桶
 function feedBucket() {
   const t = todayStr();
-  if (!feedDays.length || feedDays[0].d !== t) feedDays.unshift({ d: t, items: [] });
+  // ⭐ v1.7.23：换天直接重置成「只有今天」，把昨天那份从内存和 localStorage 里一起抹掉
+  if (!feedDays.length || feedDays[0].d !== t) feedDays = [{ d: t, items: [] }];
   return feedDays[0];
 }
 
@@ -1899,7 +1914,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.22';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.23';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
@@ -3856,14 +3871,14 @@ $('watch60List').addEventListener('click', (ev) => {
   if (main) loadKline(main.dataset.code, null, true, '60m');  // 「60下跌」→ 60 分钟图
 });
 
-// 清空流水：**只清「正在看的那一天」**，其它日期原样保留。
-// 教训：原来是一键清空全部，一旦误点当天记录就没了 —— 而记录一整天正是为了不再丢。
+// 清空流水：只清当天（v1.7.23 起本来也只存当天）。
+// 教训：原来是一键清空全部，一旦误点当天记录就没了 —— 而「当天一条不删」正是为了不再丢。
 $('feedClear').addEventListener('click', () => {
   const t = feedViewDay || todayStr();
   const label = (t === todayStr()) ? '今天' : t;
   const cnt = feedViewItems().length;
   if (!cnt) { return; }
-  if (!confirm('清空 ' + label + ' 的 ' + cnt + ' 条流水记录？\n（其它日期的记录不受影响）')) return;
+  if (!confirm('清空 ' + label + ' 的 ' + cnt + ' 条流水记录？')) return;
   const idx = feedDays.findIndex(x => x.d === t);
   if (idx >= 0) {
     if (t === todayStr()) { feedDays[idx].items = []; }
