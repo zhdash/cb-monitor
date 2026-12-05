@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>5下跌 · 选入与剔除规则详解 v1.7.26</title>
+<style>
+  :root{
+    --bg:#fff; --panel:#fbfcfe; --line:#e3e8ef; --line2:#eef1f5;
+    --text:#1b2430; --text2:#46536a; --text3:#7c8798;
+    --accent:#2f5fe0; --up:#e0342e; --down:#0a9e5c; --warn:#b45309;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:32px 20px 72px; background:var(--bg); color:var(--text);
+    font:15px/1.85 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:880px;margin:0 auto}
+  h1{font-size:25px;line-height:1.4;margin:0 0 6px;letter-spacing:.2px}
+  .sub{color:var(--text3);font-size:13px;margin-bottom:22px}
+  h2{font-size:18px;margin:36px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  h2.part{margin-top:52px;font-size:19px;border-bottom:2px solid var(--text);padding-bottom:9px}
+  h3{font-size:15px;margin:22px 0 8px;color:var(--text2)}
+  p{margin:9px 0}
+  ul,ol{margin:9px 0;padding-left:22px}
+  li{margin:5px 0}
+  code{
+    font-family:ui-monospace,Consolas,Menlo,monospace;font-size:13px;
+    background:#f2f5fa;border:1px solid var(--line2);border-radius:5px;padding:1px 5px;
+  }
+  pre{
+    background:#f7f9fc;border:1px solid var(--line);border-radius:9px;padding:12px 14px;overflow:auto;
+    font-family:ui-monospace,Consolas,Menlo,monospace;font-size:12.5px;line-height:1.75;color:var(--text2);
+  }
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13.5px}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:var(--panel);font-weight:650;color:var(--text2);font-size:13px}
+  tbody tr:nth-child(even){background:#fcfdff}
+  .box{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);
+       border-radius:8px;padding:12px 15px;margin:14px 0}
+  .box.warn{border-left-color:var(--warn);background:#fffaf3}
+  .box.key{border-left-color:var(--down);background:#f6fcf9}
+  .up{color:var(--up);font-weight:650}
+  .down{color:var(--down);font-weight:650}
+  .yes{color:var(--down);font-weight:700}
+  .no{color:var(--up);font-weight:700}
+  .muted{color:var(--text3);font-size:13px}
+  hr{border:0;border-top:1px dashed var(--line);margin:30px 0}
+  .toc{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:20px 0}
+  .toc ol{margin:6px 0;padding-left:20px;font-size:13.5px}
+  .toc .grp{font-weight:700;font-size:13px;color:var(--text2);margin-top:10px}
+  @media print{
+    body{padding:0;font-size:12.5px}
+    .toc{break-inside:avoid}
+    h2{break-after:avoid}
+    table,pre,.box{break-inside:avoid}
+  }
+  @media (max-width:560px){
+    body{padding:20px 14px 56px;font-size:14.5px}
+    h1{font-size:21px}
+    table{font-size:12.5px}
+    th,td{padding:6px 7px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>5下跌 · 选入与剔除规则详解</h1>
+<div class="sub">可转债成交额监控 · 对应页面版本 v1.7.26 · 口径生效日 2026-12-05</div>
+
+<div class="box">
+<b>一句话</b>：在「当日成交额前 20」里，从最新一根<b>已收盘且已定稿</b>的 5 分钟 K 线往前回溯，
+这段<b>一路不出现上涨</b>、且其中<b>有 2 根单根跌幅落在 −0.25% ~ −1.3% 之间</b>就自动入池；
+入池之后，一旦出现<b>上涨 K 线 / 跌破入池时的日内低点 / 连跌根数掉回 2 根以下 / 掉出前 20 / 公布强赎</b>，
+就自动剔除。
+</div>
+
+<div class="toc">
+<b>目录</b>
+<div class="grp">第一部分 · 选入（入池）</div>
+<ol>
+  <li>池的范围：只在成交额前 20 里选</li>
+  <li>时间口径三件套：已收盘 / 已定稿 / 开始时刻</li>
+  <li>入池的五个条件</li>
+  <li>「达标下跌根」的精确边界</li>
+  <li>硬性前提与排除项</li>
+  <li>入池取样点 &amp; 流水怎么写</li>
+  <li>池内排序</li>
+  <li>扫描节奏与数据保鲜</li>
+  <li>四个真实例子（2026-12-04 数据回算）</li>
+</ol>
+<div class="grp">第二部分 · 剔除（出池）</div>
+<ol start="10">
+  <li>剔除总览：六条规则 + 优先级 + 触发时点</li>
+  <li>① 涨破</li>
+  <li>② 破位（实时）</li>
+  <li>③ 连跌变短兜底</li>
+  <li>④ 掉出成交额前 20</li>
+  <li>⑤ 已公布强赎 ／ ⑥ 手动移除</li>
+  <li>剔除之后的「解禁闸门」</li>
+  <li>中轨标记（不是剔除，别混淆）</li>
+</ol>
+<div class="grp">第三部分 · 附表</div>
+<ol start="18">
+  <li>参数总表</li>
+  <li>动作 × 时间口径对照表</li>
+  <li>常见误读</li>
+</ol>
+</div>
+
+<h2 class="part">第一部分 · 选入（入池）</h2>
+
+<h2>1. 池的范围：只在成交额前 20 里选</h2>
+<p>候选池<b>不是全市场</b>，而是<code>当日成交额排名前 20</code>的转债。</p>
+<ul>
+  <li>排名按<b>当日累计成交额</b>（<code>amount_wan</code>）降序，每轮扫描重新取。</li>
+  <li>扫描前先确认行情快照<b>不超过 15 秒</b>（<code>QUOTES_MAX_AGE = 15000</code>）；过期就补刷一次，避免拿旧排名算。</li>
+  <li>行情分批拉取，某批失败时该批债<b>根本不在快照里</b>。这时「查无此码」≠「掉出前 20」，不据此做任何判定。</li>
+</ul>
+<div class="box warn">
+<b>注意</b>：第 20 名是浮动的。一只债被别人挤出前 20，当轮就不再参与入池；已在池里的则由「掉出前 20」剔除（见第 14 节）。
+</div>
+
+<h2>2. 时间口径三件套</h2>
+
+<h3>① 已收盘</h3>
+<p>腾讯的 5 分钟 K 线，时间标签是<b>结束时刻</b>。标签 <code>10:05</code> 的那根覆盖 <code>10:00–10:05</code>。
+标签时刻大于当前时间的那根是「<b>正在走的那根</b>」：<b>不参与入池</b>，但<b>参与破位剔除</b>（见第 12 节）。</p>
+
+<h3>② 已定稿</h3>
+<p>上游在 K 线收盘后还会改它的收盘价 / 最低价，实测收盘后 8–10 秒仍在变。所以不能拿到就信：</p>
+<table>
+<thead><tr><th style="width:30%">条件</th><th>规则</th></tr></thead>
+<tbody>
+<tr><td>冷静期</td><td>收盘后 <b>+8 秒</b>起才开始读数，0–7 秒读到的一律不采信、也不计数</td></tr>
+<tr><td>一致性</td><td>连续 <b>4 次</b>读数（收盘 / 最低 / 最高 / 成交量）完全一致，且首末读数<b>横跨 ≥8 秒</b></td></tr>
+<tr><td>正常耗时</td><td>+8 / +10 / +13 / +16 秒四次一致 → <b>+16 秒定稿</b></td></tr>
+<tr><td>兜底</td><td><b>+20 秒</b>无条件采信（不会卡死）</td></tr>
+<tr><td>午盘特例</td><td>标签 <code>11:30</code> 那根要等 <b>13:01</b> 才采信（午休期间会被改写）</td></tr>
+</tbody>
+</table>
+<div class="box key">
+<b>入池的硬门槛</b>：<code>settledEnd(d) === lastClosedIdx(d)</code> —— 最新那根<b>已收盘</b>的 K 线必须<b>已经定稿</b>，
+否则这一轮直接不入池（等下一轮）。避免「用半成品数据判定、几秒后又自我打脸」。
+</div>
+
+<h3>③ 开始时刻</h3>
+<p>「开始时刻 = 标签 − 5 分钟」。它只服务<b>破位剔除</b>的 10:00 门槛（第 12 节），<b>不影响入池</b>。</p>
+
+<h2>3. 入池的五个条件</h2>
+<p>一次扫描里，对前 20 的每一只债依次做下面五件事，<b>全部满足才入池</b>。</p>
+
+<h3>条件 1 · 回溯起点</h3>
+<p>起点 = 最新一根<b>已收盘且已定稿</b>的 K 线（不是「数据末根」）。从它开始往前数。</p>
+
+<h3>条件 2 · 只数当天的 K 线</h3>
+<p>往前回溯时一旦遇到<b>不属于当天</b>的 K 线就<b>立即停止</b>，更早的根一根都不数。
+「当天」= 最新那根 K 线所属的交易日（不是系统日期，跨零点也按 K 线算）。</p>
+
+<h3>条件 3 · 一路不出现上涨</h3>
+<pre>从起点往前，逐根比较 收[i] 与 收[i-1]：
+
+  收[i] &gt; 收[i-1]  →  上涨，<b>连跌段结束，这根与它之前的一根都不再数</b>
+  收[i] = 收[i-1]  →  走平，<b>不算中断</b>，继续往前
+  收[i] &lt; 收[i-1]  →  下跌，继续往前</pre>
+
+<h3>条件 4 · 达标下跌根 ≥ 2 根</h3>
+<pre>单根跌幅 = (收[i] − 收[i-1]) / 收[i-1]
+
+达标条件：  −1.3%  &lt;  单根跌幅  ≤  −0.25%
+根数门槛：  达标根数 ≥ 2        （不要求这 2 根相邻）</pre>
+<p><b>不要求相邻</b>：中间夹着跌 0.1% 的下跌根也照样算。例：<code>−0.30% / −0.10% / −0.40%</code> → 2 根达标 → 满足。</p>
+
+<h3>条件 5 · 当天第一根按标准涨跌幅照算</h3>
+<p>当天第一根（标签 <code>09:35</code>）的前一根收盘在<b>上一交易日</b>，比较仍然成立，
+用的是<b>标准涨跌幅</b>口径，同样计入达标根数。</p>
+
+<h2>4. 「达标下跌根」的精确边界</h2>
+<div class="box">
+<b>区间：−1.3% &lt; 单根跌幅 ≤ −0.25%</b><br>
+即<b>下限 0.25% 含</b>（刚好跌 0.250% 也算），<b>上限 1.3% 不含</b>（跌到 1.300% 及以上不算）。
+</div>
+<table>
+<thead><tr><th style="width:26%">单根跌幅</th><th style="width:20%">计不计</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>−0.100%</td><td class="no">不计</td><td>不够下限</td></tr>
+<tr><td>−0.249%</td><td class="no">不计</td><td>差一点点也不行</td></tr>
+<tr><td><b>−0.250%</b></td><td class="yes">计入</td><td><b>下限含（2026-12-05 明确）</b></td></tr>
+<tr><td>−0.800%</td><td class="yes">计入</td><td>区间内</td></tr>
+<tr><td>−1.299%</td><td class="yes">计入</td><td>区间内最大值</td></tr>
+<tr><td><b>−1.300%</b></td><td class="no">不计</td><td><b>上限不含（等于也不算）</b></td></tr>
+<tr><td>−2.000%</td><td class="no">不计</td><td>暴跌不计入根数</td></tr>
+</tbody>
+</table>
+<p><b>为什么要上限</b>：单根跌超 1.3% 说明这只债<b>已经砸下去了</b>。把它计进根数，
+等于在它跌透之后才把它选进来 —— 那不是可以介入的下跌形态。只数 0.25%–1.3% 这段「温和下跌」才是可交易的节奏。</p>
+<div class="box warn">
+<b>超上限的那根不计数，但仍属于「连跌段」</b>：它不中断「一路不出现上涨」的遍历（它确实是下跌的），
+只是不给根数加分。所以「连跌段」和「达标根数」是两个不同的量，别混。
+</div>
+
+<h2>5. 硬性前提与排除项</h2>
+<table>
+<thead><tr><th style="width:30%">情形</th><th>规则</th></tr></thead>
+<tbody>
+<tr><td>最新已收盘根未定稿</td><td>这一轮不判（等 16–20 秒定稿后再判）</td></tr>
+<tr><td>已公布强赎</td><td>名单命中则<b>永不入池</b>（同时在池的会被剔）</td></tr>
+<tr><td>已在池里</td><td>不重复入池</td></tr>
+<tr><td><b>刚被自动剔除的解禁闸门</b></td><td>被「破位 / 连跌变短」剔除的债，必须<b>先走出一根上涨的 5 分钟 K 线</b>才允许重新入池；
+否则每轮跳过。（「涨破」剔除的不设锁，见第 16 节）</td></tr>
+</tbody>
+</table>
+
+<h2>6. 入池取样点 &amp; 流水怎么写</h2>
+<p><b>取样点</b> = 让「连跌 N 根达标」成立的那一根，也就是<b>那一刻已定稿的最后一根</b>，
+记进 <code>watchEntry</code>。后续所有剔除判定都从这根开始算（破位还要拿它算基准）。</p>
+<div class="box warn">
+取样点必须记「已定稿那根」，<b>不能</b>记「数据末根（正在走的那根）」——
+否则那根会被双重豁免（既被算进基准、又不在检查范围内），该剔的不剔。
+</div>
+<pre>10:32:15  华懋转债  入池  连跌 4 根达标｜截至 10:30 那根</pre>
+<ul>
+  <li>行首时间是<b>本地墙钟</b>（这套页面下判断的那一刻），不是 K 线时间；</li>
+  <li>「截至 HH:MM 那根」才是<b>判定依据的 K 线</b>，两个页面核对时要比这一个；</li>
+  <li>页面曾被挂起 ≥90 秒再回来补判，末尾会加「（补判：页面曾被挂起 N 分钟）」。</li>
+</ul>
+
+<h2>7. 池内排序</h2>
+<p>按<b>这段连跌里达标根的根数降序</b>，越多越靠前；根数相同则保持成交额原顺序。
+这个根数就是列表上「连跌 N 根达标」的那个 N，会随行情动态变化。</p>
+
+<h2>8. 扫描节奏与数据保鲜</h2>
+<table>
+<thead><tr><th style="width:30%">项</th><th>值</th></tr></thead>
+<tbody>
+<tr><td>常规扫描</td><td>每 <b>10 秒</b>一轮（入池与剔除同一节奏）</td></tr>
+<tr><td>K 线收盘定点扫描</td><td>每根收盘后 <b>+1 / +2 / +4 / +6 / +8 / +10 / +13 / +16 / +19 秒</b>各一次，不依赖 10 秒定时器相位</td></tr>
+<tr><td>行情快照保鲜</td><td>扫描前若快照超过 15 秒 → 先补刷一次再扫</td></tr>
+<tr><td>防重入</td><td>单飞锁：上一轮没结束，后续 tick 直接跳过（「扫描计时」面板可看）</td></tr>
+<tr><td>交易时段</td><td><code>09:15–11:31</code>、<code>13:00–15:01</code>（午盘与尾盘各多留 1 分钟给定稿）</td></tr>
+<tr><td>收盘后</td><td>自动扫描暂停，点「立即扫描」可手动跑一次</td></tr>
+</tbody>
+</table>
+<div class="box warn">
+<b>页面必须在最前面</b>才会 10 秒一轮。切到后台标签、最小化窗口、手机切 App 或锁屏，
+浏览器会把定时器降频（隐藏 5 分钟后约 1 分钟一次）甚至冻结页面 —— 这时结论会在你切回来的瞬间补出来，
+流水里会标「补判」。这不是规则问题，是浏览器限制。
+</div>
+
+<h2>9. 四个真实例子（2026-12-04 数据回算）</h2>
+<p class="muted">格式：时间　前收 → 收盘　单根涨跌幅</p>
+
+<h3>例 1 · 微导转债 118058 —— 正常入池，5 根达标</h3>
+<pre>14:15   273.068 → 274.586   <b>上涨 +0.556%  ← 连跌段到此为止</b>
+────────────────────────────────────────────────
+14:20   274.586 → 272.717   −0.681%   <span class="yes">达标</span>
+14:25   272.717 → 272.603   −0.042%   不足 0.25%
+14:30   272.603 → 270.869   −0.636%   <span class="yes">达标</span>
+14:35   270.869 → 269.397   −0.543%   <span class="yes">达标</span>
+14:40   269.397 → 269.170   −0.084%   不足 0.25%
+14:45   269.170 → 268.878   −0.108%   不足 0.25%
+14:50   268.878 → 266.705   −0.808%   <span class="yes">达标</span>
+14:55   266.705 → 264.895   −0.679%   <span class="yes">达标</span>
+15:00   264.895 → 264.678   −0.082%   不足 0.25%</pre>
+<p>连跌段共 9 根，其中 <b>5 根达标</b>（≥2）→ 入池，列表显示「连跌 5 根达标」。</p>
+
+<h3>例 2 · 维科转债 123274 —— 两根全是暴跌，<b>不入池</b></h3>
+<pre>14:55   −2.937%   超上限（≥1.3%）→ <span class="no">不计数</span>
+15:00   −2.251%   超上限（≥1.3%）→ <span class="no">不计数</span>
+
+达标根数 = 0  &lt; 2   → 不入池</pre>
+
+<h3>例 3 · 丰茂转债 123283 —— 只有 1 根达标</h3>
+<pre>14:50   −0.601%   <span class="yes">达标</span>
+14:55   −2.239%   超上限 → <span class="no">不计数</span>
+15:00   −0.178%   不足 0.25%</pre>
+<p>达标根数 = 1 &lt; 2 → 不入池（旧口径为 2 根，可入池）。</p>
+
+<h3>例 4 · 惠城转债 123118 —— 同样只剩 1 根</h3>
+<pre>14:45   −1.997%   超上限 → <span class="no">不计数</span>
+14:50   −0.552%   <span class="yes">达标</span>
+14:55   −0.056%   不足 0.25%
+15:00   −0.071%   不足 0.25%</pre>
+<p>达标根数 = 1 &lt; 2 → 不入池（旧口径为 2 根，可入池）。</p>
+
+<div class="box">
+<b>同一天其余 17 只前 20 的债，根数与旧口径完全一致</b>（精测转2 是 5 根、联瑞 / 中汽 / 声迅 各 2 根）。
+说明这次调整只影响「靠一根暴跌凑数」的情形。
+</div>
+
+<h2 class="part">第二部分 · 剔除（出池）</h2>
+
+<h2>10. 剔除总览：六条规则 + 优先级 + 触发时点</h2>
+<table>
+<thead><tr><th style="width:6%">序</th><th style="width:20%">规则</th><th style="width:24%">用哪根 K 线</th><th>一句话</th></tr></thead>
+<tbody>
+<tr><td>①</td><td><b>涨破</b></td><td>已收盘且已定稿</td><td>入池后出现过任一根「收 &gt; 前收」，当场剔</td></tr>
+<tr><td>②</td><td><b>破位</b></td><td><b>含正在走的那根</b></td><td>10:00 后，任一根「下跌」K 线的最低价跌破入池时的日内低点，<b>实时剔</b></td></tr>
+<tr><td>③</td><td><b>连跌变短兜底</b></td><td>已收盘且已定稿</td><td>连跌达标根数掉到 2 根以下 → 说明中途必涨过</td></tr>
+<tr><td>④</td><td>掉出成交额前 20</td><td>行情快照</td><td>快照里确有它、且名次 &gt; 20</td></tr>
+<tr><td>⑤</td><td>已公布强赎</td><td>强赎名单</td><td>名单命中，直接移出</td></tr>
+<tr><td>⑥</td><td>手动移除</td><td>—</td><td>点池内条目右上角「×」</td></tr>
+</tbody>
+</table>
+
+<div class="box key">
+<b>优先级</b>：①②③ 是<b>互斥</b>的（同一只债一轮只出一条）—— 先判涨破，没中再判破位，再没中才判连跌变短。
+④ 在每轮扫描的<b>最开头</b>先跑（数据没就绪就整轮不剪枝），⑤ 在入池那一轮结束时跑。
+</div>
+
+<div class="box warn">
+<b>最容易误解的一条</b>：<b>破位只用于剔除，不作为入池门槛</b>。
+一只债即便正在创新低，只要连跌达标就照常入池；入池之后才用破位去剔它。
+</div>
+
+<h2>11. ① 涨破（最先判）</h2>
+<h3>判据</h3>
+<pre>范围：从【入池取样点（含它自己）】到【最新一根已定稿的 K 线】，只取当天
+判据：任一根 收[i] &gt; 收[i-1]   → 剔除
+
+不用容差：高 0.001 元也算涨（显示上可能还是 0.00%）</pre>
+<h3>为什么取样点自己也要判</h3>
+<p>取样点那根在<b>入池那一刻还在走</b>，它的收盘发生在入池<b>之后</b>。它最终收成上涨，同样要剔。</p>
+
+<h3>三个边界</h3>
+<table>
+<thead><tr><th style="width:34%">情形</th><th>处理</th></tr></thead>
+<tbody>
+<tr><td>最后一根刚收盘、不足 8 秒</td><td>本轮跳过（数据可能还在被修正），下一轮再判</td></tr>
+<tr><td>取样点晚于「最新已定稿根」（正在走那根的标签，或手动加入的墙钟时间）</td><td><b>本轮不判</b>。若退回「当天全段」判，当天只要有过一根涨就会秒剔 —— 池子永远空</td></tr>
+<tr><td>取样点更早、已滚出取数窗口</td><td>退回「当天全段」判定</td></tr>
+</tbody>
+</table>
+
+<div class="box">
+<b>涨破不设解禁锁</b>：涨破本身就是「出现了一根上涨 K 线」造成的，这一波下跌已经走完，
+锁的目的（防止还在跌时放回来）已经达成。剔掉之后若又形成新的连跌，<b>可以立刻重新入池</b>。
+</div>
+<pre>流水示例：涨破｜10:25 收 158.550 &gt; 前收 158.435</pre>
+
+<h2>12. ② 破位（唯一实时的一条）</h2>
+<h3>判据</h3>
+<pre>启用门槛：该根的【开始时刻】≥ 10:00      （开始时刻 = 标签 − 5 分钟）
+根的筛选：必须是「下跌」那根（收 &lt; 前收）
+命中条件：最低价 ≤ 入池基准 × (1 + 0.0005)    ← 容差 0.05%
+是否等收盘：<b>不等 —— 正在走的那根摸到新低就剔</b></pre>
+
+<h3>「入池基准」怎么算（最容易算错）</h3>
+<div class="box warn">
+基础 = 当天开盘到「<b>取样点前一根</b>」之间的最低价（只取已收盘的 K 线）。<br>
+<b>取样点那一根本身不算进基准</b> —— 它入池时还在走，低点会在入池后继续下探；
+若把它算进来，基准会被「未来的低点」追着往下拉，之后怎么跌都碰不到基准，该剔的永远不剔。
+</div>
+<pre>例：13:55 入池、取样点标签 14:00
+  基准 = 09:35 ~ 13:55 这几根里最低的 low（不含 14:00）
+  若把 14:00 的 low（908.847）也算进基准 → 基准被拉低 → 往后永远不触发</pre>
+
+<h3>哪些根会被跳过</h3>
+<ul>
+  <li><b>开始时刻 &lt; 10:00</b> 的根：整根排除（标签 <code>10:00</code> 那根覆盖 09:55–10:00，也不参与）。若最新一根的开始时刻还不到 10:00，整轮都不判。</li>
+  <li><b>不是下跌的那根</b>：上涨或走平的 K 线，即便最低价创了新低也不算破位。</li>
+  <li><b>还没定稿的最后一根</b>：跳过，下一轮再判（防止读到半成品的最低价）。</li>
+  <li><b>「正在走」且正好是取样点</b>的那根：跳过。否则「入池」与「破位」会在同一瞬间同时成立，
+      变成入池即剔、下轮又入池，每 10 秒刷一轮流水。</li>
+</ul>
+
+<h3>只看最低价，不看收盘价</h3>
+<p>只要那根的<b>最低价</b>跌破基准就算，收盘价不要求也在新低 —— 盘中插的那一针也算。</p>
+
+<div class="box">
+<b>破位剔除会设「解禁锁」</b>：剔掉之后，这只债必须先走出<b>一根上涨的 5 分钟 K 线</b>，
+才允许重新入池（见第 16 节）。
+</div>
+<pre>流水示例：破位｜13:45 低 917.873 ≤ 入池基准 919.999</pre>
+
+<h2>13. ③ 连跌变短兜底</h2>
+<p>这是给「涨破」兜底的一条：如果现在连跌达标根数已经掉到 2 根以下，说明这波连跌里<b>必然出现过上涨</b>
+（走平不会让根数变少，只有上涨才会中断整段），本该被涨破剔掉，只是某些边缘情形没被扫到。</p>
+<table>
+<thead><tr><th style="width:34%">前提（三个都要满足）</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>最新已收盘那根<b>已定稿</b></td><td>否则计数少一根，会把刚入池的债误剔（2026-11-26 奥普 / 盛德 / 福新 3 秒被剔）</td></tr>
+<tr><td>取样点与当前<b>同一天</b></td><td>跨日不判，避免早盘误清隔夜的池子</td></tr>
+<tr><td>当前达标根数 <b>&lt; 2</b></td><td>低于入池门槛，说明状态已不自洽</td></tr>
+</tbody>
+</table>
+<div class="box">
+<b>会设解禁锁</b>：与破位相同，必须等一根上涨 K 线才允许回来。
+</div>
+<pre>流水示例：连跌只剩 1 根｜10:35 那根已定稿，确认中途出现过上涨</pre>
+
+<h2>14. ④ 掉出成交额前 20</h2>
+<p>每轮扫描<b>最开始</b>执行。它只认一种<b>正面证据</b>：快照里确实有这只债、且它的名次 &gt; 20。</p>
+<p>排名表本身要通过三道校验，任何一道不过就<b>整轮不剪枝</b>：</p>
+<table>
+<thead><tr><th style="width:34%">校验</th><th>规则</th></tr></thead>
+<tbody>
+<tr><td>行数够</td><td>行情行数 ≥ 20 条</td></tr>
+<tr><td>够新</td><td>快照取得时间距今 ≤ <b>60 秒</b>（隔夜 / 断网时排名没有意义）</td></tr>
+<tr><td>不残缺</td><td>本轮行数比存续债总数少不超过 <code>max(3, 2%)</code>；缺得太多说明某批请求失败，排名不可信</td></tr>
+</tbody>
+</table>
+<div class="box warn">
+<b>「查无此码」绝不等于「掉出前 20」</b>。
+2026-11-23 事故：行情分批拉、某批失败，盛德（当时第 5 名、37 亿）与鼎龙（第 10 名、24 亿）因为不在快照里，
+被误判「掉出前 20」踢出池子。<b>数据缺失 → 本轮跳过，宁可漏剔，也不误剔。</b>
+</div>
+<div class="box">
+<b>不设解禁锁</b>：成交额重新回到前 20 且形态重新达标，可以正常再入池。
+</div>
+<pre>流水示例：掉出成交额前20｜现第 23 名</pre>
+
+<h2>15. ⑤ 已公布强赎 ／ ⑥ 手动移除</h2>
+<h3>⑤ 已公布强赎</h3>
+<ul>
+  <li>名单来自东方财富的强赎公告，客户端每 <b>10 分钟</b>刷新一次（服务端另缓存 30 分钟）。</li>
+  <li>双重作用：<b>不入池</b>（入池那一步就过滤掉）+ <b>已在池的直接移出</b>（手动加进去的也算）。</li>
+  <li>不设解禁锁（名单不会自己消失）。</li>
+</ul>
+<pre>流水示例：已公布强赎</pre>
+
+<h3>⑥ 手动移除</h3>
+<p>池内条目右上角的「×」。写一条流水 <code>手动移除</code>，<b>不设解禁锁</b> —— 只要形态还在，下一轮就可能重新入池。</p>
+
+<h2>16. 剔除之后的「解禁闸门」</h2>
+<p>被剔除的债不是永远不能再进来，但要区分「因为什么被剔」：</p>
+<table>
+<thead><tr><th style="width:30%">剔除原因</th><th style="width:16%">设锁？</th><th>重新入池的条件</th></tr></thead>
+<tbody>
+<tr><td>① 涨破</td><td class="no">不设</td><td>只要重新形成「一路不涨 + 2 根达标」就能立刻回来</td></tr>
+<tr><td>② 破位</td><td class="yes">设</td><td>必须先出现<b>一根上涨的 5 分钟 K 线</b>（收盘定稿才算），之后才允许</td></tr>
+<tr><td>③ 连跌变短</td><td class="yes">设</td><td>同上</td></tr>
+<tr><td>④ 掉出前 20 ／ ⑤ 强赎 ／ ⑥ 手动</td><td class="no">不设</td><td>条件重新满足即可</td></tr>
+</tbody>
+</table>
+<p>锁记的是<b>剔除那一刻「数据末根」的 K 线标签</b>；只有在那之后出现一根上涨 K 线，锁才解除。</p>
+<div class="box warn">
+<b>为什么涨破不设锁</b>：2026-11-26 风语转债 113643 —— 14:00 入池，14:10 涨破剔除时锁被错设成 14:15（正在走的那根），
+于是 14:20 / 14:25 连跌 2 根达标却整波都被锁住，一直进不来。涨破本身就是「已经出过一根上涨」，锁没有意义。
+</div>
+
+<h2>17. 中轨标记（不是剔除，别混淆）</h2>
+<div class="box">
+中轨标记只是<b>视觉提示</b>，不会把债移出池子。
+</div>
+<ul>
+  <li><b>起点</b>：入池那 2 根「达标根」（跌幅 0.25%~1.3%）里<b>最早</b>的那根。</li>
+  <li><b>范围</b>：从起点一直监控到<b>最新已收盘且已定稿</b>的那根（入池之前的 K 线不算）。</li>
+  <li><b>命中</b>：其中任意一根<b>碰到 / 摸到中轨</b>（最低 ≤ 中轨 ≤ 最高），或<b>收盘在中轨下方</b> → 打橙色「⚡5分中轨」。</li>
+  <li><b>持久</b>：标记跟着池子走，之后回到中轨上方也<b>不撤销</b>。</li>
+  <li>中轨 = 布林线 (20, 2) 的中轨，只用已收盘的 K 线计算。</li>
+</ul>
+
+<h2 class="part">第三部分 · 附表</h2>
+
+<h2>18. 参数总表</h2>
+<table>
+<thead><tr><th style="width:30%">参数</th><th style="width:24%">值</th><th>含义</th></tr></thead>
+<tbody>
+<tr><td><code>AUTO_TH</code></td><td>0.0025（0.25%）</td><td>达标根跌幅<b>下限</b>，<b>含</b>（等于 0.25% 也计）</td></tr>
+<tr><td><code>AUTO_TH_MAX</code></td><td>0.013（1.3%）</td><td>达标根跌幅<b>上限</b>，<b>不含</b>（等于 1.3% 不计）</td></tr>
+<tr><td><code>AUTO_RUN</code></td><td>2 根</td><td>达标根数门槛（不要求相邻）</td></tr>
+<tr><td><code>AUTO_WIN</code> / <code>MID_WIN</code></td><td>10000 ms</td><td>入池扫描 / 池内复核间隔，均 10 秒</td></tr>
+<tr><td><code>LOD_START</code></td><td><code>'10:00'</code></td><td>破位启用门槛（按<b>开始时刻</b>）</td></tr>
+<tr><td><code>LOD_EPS</code></td><td>0.0005</td><td>破位触及容差 0.05%</td></tr>
+<tr><td><code>LOD_TAIL</code></td><td>64 根</td><td>每次取多少根 5 分钟 K 线（约 5 个交易日）</td></tr>
+<tr><td><code>QUOTES_MAX_AGE</code></td><td>15000 ms</td><td>行情快照有效期 15 秒，过期补刷</td></tr>
+<tr><td><code>PRUNE_MAX_AGE</code></td><td>60000 ms</td><td>快照超 60 秒不剪枝（排名不可信）</td></tr>
+<tr><td><code>BAR_SETTLE_MS</code></td><td>8000 ms</td><td>收盘 8 秒后才开始读数</td></tr>
+<tr><td><code>BAR_CONFIRM_N</code></td><td>4 次</td><td>连续 4 次读数一致才算定稿</td></tr>
+<tr><td><code>BAR_SPAN_MS</code></td><td>8000 ms</td><td>首末读数必须横跨 ≥8 秒</td></tr>
+<tr><td><code>BAR_TRUST_MS</code></td><td>20000 ms</td><td>20 秒无条件采信（兜底）</td></tr>
+</tbody>
+</table>
+
+<h2>19. 动作 × 时间口径对照表</h2>
+<table>
+<thead><tr><th style="width:26%">动作</th><th style="width:30%">用哪根 K 线</th><th>等收盘 / 等定稿</th></tr></thead>
+<tbody>
+<tr><td>入池</td><td>已收盘的最后一根</td><td>等收盘 ✔ 等定稿 ✔</td></tr>
+<tr><td>连跌根数 / 排序</td><td>已定稿的那根</td><td>等收盘 ✔ 等定稿 ✔</td></tr>
+<tr><td>① 涨破</td><td>已定稿的根</td><td>等收盘 ✔ 等定稿 ✔</td></tr>
+<tr><td>③ 连跌变短</td><td>已定稿的根</td><td>等收盘 ✔ 等定稿 ✔</td></tr>
+<tr><td>中轨标记</td><td>已定稿的根</td><td>等收盘 ✔ 等定稿 ✔</td></tr>
+<tr><td><b>② 破位</b></td><td><b>含正在走的那根</b></td><td><b>不等收盘</b>（摸到即剔）；最新已收盘根需定稿</td></tr>
+<tr><td>④ 掉出前 20</td><td>行情快照（≤60 秒）</td><td>—</td></tr>
+</tbody>
+</table>
+
+<h2>20. 常见误读</h2>
+<ol>
+  <li><b>「显示连跌 4 根，门槛不是 2 根吗？」</b><br>4 是入池那一刻<b>已经攒到</b>的根数，不是门槛。门槛永远是 2，攒够 2 就能进，之后还在跌就继续累加。</li>
+  <li><b>「入池了 10 秒就被剔，是不是判错了？」</b><br>正常现象。取样点那根自己也参与破位判定，入池那一轮它若已摸到新低，会在同一秒写出 <code>in</code> + <code>out 破位</code>。</li>
+  <li><b>「中途涨了一下为什么没立刻剔？」</b><br>涨破必须等那根 5 分钟 K 线<b>收盘且定稿</b>才算数（正在走的不算）。而破位恰恰相反，是实时的。</li>
+  <li><b>「跌得越狠越容易进？」</b><br>不再是这样。单根跌 1.3% 及以上<b>不计数</b>，暴跌反而帮不上忙。</li>
+  <li><b>「本地和在线差几秒，是不是算错了？」</b><br>两套独立页面各有定时器相位与定稿读数进度，墙钟必然差几秒。<b>要比就比「截至几几点那根」</b>。</li>
+  <li><b>「池子里一只都没有，是坏了？」</b><br>可能只是当下没有符合形态的债。先看状态栏是否在「交易中」，再看「扫描计时」的空档是否正常。</li>
+</ol>
+
+<hr>
+<p class="muted">
+本文对应页面 v1.7.26（2026-12-05）。规则以代码为准，改判定时必须同步更新本文件与 <code>RULES.md</code>。<br>
+工具仅做数据整理与条件提示，不构成任何投资建议。
+</p>
+
+</div>
+</body>
+</html>
