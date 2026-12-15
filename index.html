@@ -1731,6 +1731,31 @@ function todayStr(d) {
   return x.getFullYear() + '-' + p(x.getMonth() + 1) + '-' + p(x.getDate());
 }
 
+// ==================== 法定节假日（A 股休市日，v1.7.28）====================
+// 来源：国务院办公厅 2026 / 2027 年部分节假日安排通知（2025-11-04 / 2026-11-05 发布）
+//   ⚠️ 周末本来就休市（代码里 getDay() 已排除）；**调休上班的周六/周日 A 股照样休市**，不用特判
+//   ⚠️ 每年 11~12 月发次年安排后补录一年；**未覆盖的年份退回「只看周末 + 钟点」**
+//   ⛔ 与 server.py 的 HOLIDAYS 必须是同一份清单 —— 改一处必须两处一起改
+const A_HOLIDAYS = new Set([
+  // 2026
+  '2026-01-01', '2026-01-02',
+  '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-23',
+  '2026-04-06',
+  '2026-05-01', '2026-05-04', '2026-05-05',
+  '2026-06-19',
+  '2026-09-25',
+  '2026-10-01', '2026-10-02', '2026-10-05', '2026-10-06', '2026-10-07',
+  // 2027
+  '2027-01-01',
+  '2027-02-05', '2027-02-08', '2027-02-09', '2027-02-10', '2027-02-11', '2027-02-12',
+  '2027-04-05',
+  '2027-05-03', '2027-05-04', '2027-05-05',
+  '2027-06-09',
+  '2027-09-15',
+  '2027-10-01', '2027-10-04', '2027-10-05', '2027-10-06', '2027-10-07',
+]);
+function isHoliday(now) { return A_HOLIDAYS.has(todayStr(now)); }
+
 // 取（并按需创建）今天那一天的桶
 function feedBucket() {
   const t = todayStr();
@@ -1918,7 +1943,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.27';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.28';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
@@ -2325,9 +2350,10 @@ function noteQuoteCompleteness(d) {
 }
 
 // 市场状态：与后端 market_status() 同口径，改用本地时钟
-function localMarketStatus() {
-  const now = new Date();
+function localMarketStatus(nowArg) {
+  const now = nowArg || new Date();
   if (now.getDay() === 0 || now.getDay() === 6) return '休市';
+  if (isHoliday(now)) return '休市';              // v1.7.28：工作日节假日也算休市
   const p = x => String(x).padStart(2, '0');
   const t = p(now.getHours()) + ':' + p(now.getMinutes());
   if ((t >= '09:15' && t <= '11:30') || (t >= '13:00' && t <= '15:00')) return '交易中';
@@ -2722,10 +2748,13 @@ function resumeRefresh() {
   scheduleRender();
   // 顺序：先 await load() 把行情拉新，再扫 —— 否则会拿切走前的旧 top20 去扫。
   Promise.resolve(load()).then(() => {
-    if (canAutoRefresh()) {                       // 非交易时段不扫（与定时器口径一致）
+    // v1.7.28：autoWatchScan 内部会 await midBandScan(map)，不再并发再拉一次；
+    //          只有它会跑不了（非交易时段 / 单飞锁挡住）时才单独跑 midBandScan。
+    if (canAutoRefresh() && !_autoScanBusy) {
       runAutoScan();
+    } else {
+      try { if (watchSet.size) midBandScan(); } catch (e) { console.error('resume midBandScan failed', e); }
     }
-    try { if (watchSet.size) midBandScan(); } catch (e) { console.error('resume midBandScan failed', e); }
     try { if (watch60.size) runScan60(); } catch (e) { console.error('resume scan60Watch failed', e); }
   });
 }
@@ -2991,7 +3020,6 @@ function dayLowBreak(d, entry) {
 //   ② **中轨下方**：已收盘 K 线的**收盘价 < 中轨**（这是持续状态，不要求那根是下跌）。
 //   ⭐ 两者都打**同一个**橙色「⚡5分中轨」标记，不再分「⚡ / 曾触」两种样式；
 //      具体是哪种原因写在悬停提示（title）里。
-const MID_WIN = 10000;           // 每 10 秒核对一次（自选池：涨破 + 破位 + 中轨 合并一次遍历）
 let midTouch = new Map();        // code -> {t:'HH:MM', kind:'touch'|'below', live:bool}
 let midScanBusy = false;
 // ⭐ 自动入池的「等待上涨」闸门：某只债被自动剔除后，必须等它先出现一根【上涨】的
@@ -3206,7 +3234,7 @@ function countShrunkSettled(d, entry) {
   return strongDownCount(d) < AUTO_RUN;
 }
 
-async function midBandScan() {
+async function midBandScan(prefetchedMap) {
   if (midScanBusy) return;
   // 「成交额前 20」剪枝：掉出前 20 一律剔除（数据未就绪时不剪枝）
   const outCut = pruneToTop20(watchSet,
@@ -3221,7 +3249,10 @@ async function midBandScan() {
   midScanBusy = true;
   try {
     // dayLowBreak 需要当天全部 K 线；恒用 LOD_TAIL；中轨只是顺便多读几个字段，载荷可接受
-    const map = await apiKlinesM5(codes, LOD_TAIL);
+    // ⭐ v1.7.28：autoWatchScan 刚取过同一批 K 线（top20 ∪ 池）时直接复用，不再并发再拉一次；
+    //   只有缺码（例如被单独调用、池子新加了人没覆盖到）才自己取。
+    let map = prefetchedMap;
+    if (!map || codes.some(c => !map[c])) map = await apiKlinesM5(codes, LOD_TAIL);
     const lodOn = autoWatchOn();    // v1.3.4 起自动监控常开（恒 true），剔除始终执行
     let riseDrop = 0, lowDrop = 0;
     codes.forEach(code => {
@@ -3281,11 +3312,6 @@ async function midBandScan() {
   } finally {
     midScanBusy = false;
   }
-}
-let midTimer = null;
-function startMidScan() {
-  if (midTimer) clearInterval(midTimer);
-  midTimer = setInterval(midBandScan, MID_WIN);
 }
 
 // ==================== 自动盯盘 ====================
@@ -3407,9 +3433,10 @@ async function autoWatchScan() {
   const codes = uniqCodes(top20, watchSet);
   if (!codes.length) return;
 
-  let added = 0, removed = 0, errMsg = '';
+  let added = 0, removed = 0, errMsg = '', klineMap = null;
   try {
     const map = await apiKlinesM5(codes, LOD_TAIL);
+    klineMap = map;                     // v1.7.28：末尾 midBandScan 复用，不重复取数
 
     for (let i = 0; i < top20.length; i++) {
       const code = top20[i];
@@ -3468,7 +3495,7 @@ async function autoWatchScan() {
   }
 
   if (added || removed) { persistWatch(); scheduleRender(); }
-  midBandScan();      // 自选池变动后顺带刷新中轨触及状态
+  await midBandScan(klineMap);   // v1.7.28：复用本轮 K 线 map（不再单独再取一次）
 
   lastScanHM = hhmmNow();
   _lastScanAt = Date.now();
@@ -3625,13 +3652,14 @@ async function scan60Watch() {
 //        收盘瞬间的入池/剔除才不会因为提前停摆而漏判。
 //      （v1.7.0 曾试过「开盘前 3 分钟 / 收盘后 10 分钟」= 09:27 / 12:57 / 15:10，
 //        老大 2026-11-26 澄清后已 revert，见 v1.7.1 —— 别再加回来。）
-//   ② 行情状态 lastMarket —— 为「休市」时即使时钟在时段内也不刷（覆盖法定节假日）。
+//   ② 行情状态 lastMarket —— 为「休市」时即使时钟在时段内也不刷（v1.7.28 起节假日也在 A_HOLIDAYS 里直接判，见 isHoliday）。
 //     ⚠️ 不能只靠 ②：非交易时段不请求就拿不到最新的 lastMarket，必须靠时钟兜底。
 const SESSIONS = [[9 * 60 + 15, 11 * 60 + 31], [13 * 60, 15 * 60 + 1]];
 function inTradingSession(now) {
   const d = now || new Date();
   const wd = d.getDay();
   if (wd === 0 || wd === 6) return false;                       // 周六 / 周日
+  if (isHoliday(d)) return false;                               // v1.7.28：法定节假日（含调休连休的工作日）
   const hm = d.getHours() * 60 + d.getMinutes();
   return SESSIONS.some(function (s) { return hm >= s[0] && hm <= s[1]; });
 }
@@ -3642,7 +3670,7 @@ function marketClosed() { return !canAutoRefresh(); }
 
 // 暂停时的状态提示（两个池的状态栏各写各的）
 function renderPausedStatus() {
-  const why = inTradingSession() ? '休市' : '非交易时段';
+  const why = isHoliday() ? '休市（节假日）' : (inTradingSession() ? '休市' : '非交易时段');
   const a = $('autoInfo');
   if (a) a.textContent = why + ' · 自动刷新与扫描已暂停（点「立即扫描」可手动跑一次）';
   const b = $('w60Info');
@@ -3675,7 +3703,13 @@ let autoTimer = null;
 //   不加锁会重复入池/重复写流水。
 let _autoScanBusy = false;
 function runAutoScan() {
-  if (_autoScanBusy) { scanRecord({ k: '5m', sk: 1 }); return Promise.resolve(); }   // v1.7.20：跳过也记一笔
+  if (_autoScanBusy) {
+    scanRecord({ k: '5m', sk: 1 });                                       // v1.7.20：跳过也记一笔
+    // ⭐ v1.7.28：独立 mid 定时器已撤（池内复核并进 autoWatchScan、复用同一批 K 线）；
+    //   上一轮卡住时这里补跑一次 mid，免得破位/中轨干等（罕见路径，单独取数可接受）
+    if (watchSet.size) { try { midBandScan(); } catch (e) { console.error('midBandScan failed', e); } }
+    return Promise.resolve();
+  }
   _autoScanBusy = true;
   const t0 = Date.now();
   return Promise.resolve()
@@ -3716,8 +3750,11 @@ function startBarTicks() {
       return;
     }
     _freshDepth++;                                    // 绕过缓存，保证两次读数是独立的
+    // ⭐ v1.7.28：midBandScan 已并入 autoWatchScan（复用同一份 K 线），不再并发再取一次；
+    //   只在 autoScan 被单飞锁挡住（这一拍不会跑）时才单独跑 mid。
+    const busyBefore = _autoScanBusy;
     const p1 = runAutoScan();
-    const p2 = watchSet.size ? Promise.resolve().then(() => midBandScan()).catch(() => {}) : Promise.resolve();
+    const p2 = (busyBefore && watchSet.size) ? Promise.resolve().then(() => midBandScan()).catch(() => {}) : Promise.resolve();
     Promise.all([p1, p2]).finally(() => { _freshDepth--; });
   };
   const loop = () => {
@@ -3862,7 +3899,8 @@ $('refreshSel').addEventListener('change', () => {
   if (refreshSec > 0) load();   // 切换后立即刷一次
 });
 $('manualBtn').addEventListener('click', load);
-$('autoScan').addEventListener('click', () => { runAutoScan(); midBandScan(); });
+// v1.7.28：autoWatchScan 内部已 await midBandScan（复用同一次取数）；正在扫时只补跑 mid
+$('autoScan').addEventListener('click', () => { if (_autoScanBusy) { midBandScan(); return; } runAutoScan(); });
 // 点状态栏那一行 → 展开/收起扫描计时面板（v1.7.20）
 $('autoInfo').addEventListener('click', toggleScanLog);
 $('w60Scan').addEventListener('click', () => runScan60());
@@ -3927,7 +3965,6 @@ try { loadNameBook(); } catch (e) { console.error('loadNameBook failed', e); }  
 try { renderFeed(); } catch (e) { console.error('renderFeed failed', e); }
 try { applySchedule(); } catch (e) { console.error('applySchedule failed', e); }
 try { startAutoWatch(); } catch (e) { console.error('startAutoWatch failed', e); }
-try { startMidScan(); } catch (e) { console.error('startMidScan failed', e); }
 try { startScan60(); } catch (e) { console.error('startScan60 failed', e); }
 try { startBarTicks(); } catch (e) { console.error('startBarTicks failed', e); }
 try { startVersionCheck(); } catch (e) { console.error('startVersionCheck failed', e); }
