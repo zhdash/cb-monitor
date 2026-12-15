@@ -12,6 +12,7 @@
 <title>可转债成交额监控 · Top20</title>
 <!-- iOS：存成主屏图标后全屏运行（无地址栏，接近原生） -->
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="可转债监控">
 <!-- iOS 会把长数字串自动识别成电话号并加下划线，代码列会中招 -->
@@ -1824,9 +1825,12 @@ let feedViewDay = null;
 if (feedViewDay === null) feedViewDay = todayStr();
 
 function feedViewItems() {
-  if (feedViewDay === todayStr()) return feedBucket().items;
+  const t = todayStr();
+  if (feedViewDay === t) return feedBucket().items;
   const day = feedDays.find(x => x.d === feedViewDay);
-  return day ? day.items : [];
+  // ⭐ v1.7.27：页面跨零点仍开着时 feedViewDay 会停在昨天，而昨天已不保存 → 回落今天
+  if (!day) { feedViewDay = t; return feedBucket().items; }
+  return day.items;
 }
 
 function renderFeed() {
@@ -1914,14 +1918,13 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.26';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.27';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
 const TC_KLINE_URL = 'https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=';
 const EM_LIST_URL  = 'https://datacenter-web.eastmoney.com/api/data/v1/get';
 const EM_PREM_URL  = 'https://push2.eastmoney.com/api/qt/ulist.np/get';
-const TC_BATCH_MIN = 8;           // 保底批量（失败拆分的最小粒度）
 const TC_BATCH_MAX = 80;          // 上限批量（与后端 BATCH_SIZE 一致）；连续成功会自己涨回这里
 const TC_MAX_REQ   = 80;          // 每轮行情请求预算（v1.6.2：48 → 80，给拆批重试留余量）
 const BOLL_PERIOD  = 20;          // 标准布林线周期
@@ -3435,7 +3438,7 @@ async function autoWatchScan() {
         added++;
         // ⭐ 流水里带上「依据哪根 K 线」（v1.7.4）：
         //   行首的 t 是【本地墙钟】—— 即"这套页面下判断的那一刻"。在线版和本地版是两套独立引擎
-        //   （各自的定时器相位、各自的「三次一致」计数、各自的网络延迟），所以墙钟必然差几秒。
+        //   （各自的定时器相位、各自的定稿读数进度、各自的网络延迟），所以墙钟必然差几秒。
         //   只有「依据的 K 线」是确定的、两边应当一致 —— 对上它，才知道差别是延迟还是真分歧。
         feedPush(code, 'in', '连跌 ' + strongDownCount(d) + ' 根达标｜截至 '
                              + hmOf(String(watchEntry[code])) + ' 那根'
@@ -3618,7 +3621,7 @@ async function scan60Watch() {
 //   ① 本地时钟 —— 周一~周五，**09:15~11:31** 与 **13:00~15:01**；
 //      · 两个收盘点都「多留 1 分钟」：午盘 11:30 收盘 → 刷到 11:31；
 //        尾盘 15:00 收盘 → 刷到 15:01（老大 2026-11-27 要求午盘也补上）。
-//        目的：让收盘那根 K 线走完「连续 3 次读数一致」的定稿流程（正常 +4s，遇改写退 +8~15s），
+//        目的：让收盘那根 K 线走完定稿流程（v1.7.16 起：+8 秒起读、4 次一致、正常 +16 秒），
 //        收盘瞬间的入池/剔除才不会因为提前停摆而漏判。
 //      （v1.7.0 曾试过「开盘前 3 分钟 / 收盘后 10 分钟」= 09:27 / 12:57 / 15:10，
 //        老大 2026-11-26 澄清后已 revert，见 v1.7.1 —— 别再加回来。）
