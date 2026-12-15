@@ -1632,7 +1632,9 @@ const RD_URL = 'https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=
 function rdOk(v) { return v != null && v !== '' && v !== 'None'; }
 
 function rdHit(r) {
-  if (rdOk(r.DELIST_DATE)) return false;                        // 已退市不算
+  // ⭐ v1.7.29：退市日已过才算已退市（未来日期=已公告强赎、仍在交易，不能当已退市过滤掉）
+  const _rdDd = String(r.DELIST_DATE || '').slice(0, 10);
+  if (_rdDd && _rdDd < todayStr()) return false;
   const rs = String(r.EXECUTE_REASON_SH == null ? '' : r.EXECUTE_REASON_SH);
   return rs === '4' || rs === '5'                               // 4/5 = 强制赎回（刚公告时只有它）
       || rdOk(r.RECORD_DATE_SH)                                 // 赎回登记日
@@ -1943,7 +1945,7 @@ function renderFeed() {
 //   腾讯 qt.gtimg.cn（行情）、ifzq.gtimg.cn（5 / 60 分钟 K 线）、
 //   东财 datacenter-web.eastmoney.com（可转债清单、强赎名单）。
 // ⚠️ 溢价率走东财 push2，跨域未确认 → 拿不到就把该列留空（--），不影响其它功能。
-const APP_VER = 'v1.7.28';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
+const APP_VER = 'v1.7.29';   // v1.7.9 的两列布局已回退（信息太杂乱）   // 页面版本号（页脚 + 控制台都会显示）—— 排查时先确认"跑的是哪一版"
 const USE_BACKEND = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && location.port === '8011';
 
 const TC_QUOTE_URL = 'https://qt.gtimg.cn/q=';
@@ -2275,7 +2277,16 @@ async function fetchCbListRemote(deadlineMs) {
   }
   // ⛔ 剔除 404xxx：那是**三板/退市债**，腾讯行情与 5 分钟 K 线都不返回，
   //    留着只会让「清单 316 只 vs 行情 314 条」永远对不上，secid 也会拼错（sz404xxx）。
-  return rows.filter(r => !r.DELIST_DATE && !/^404/.test(String(r.SECURITY_CODE || ''))).map(r => ({
+  // ⭐ v1.7.29：DELIST_DATE 是「退市日」—— 东财对**已公告强赎 / 到期待退**的债会提前填上【未来】的退市日
+  //    （2026-12-15 实测：上银 113042 填 2027-01-25、金诚 113615 填 12-23、韦尔 113616 填 12-28，当天照常成交）。
+  //    原来「非空即剔除」把它们整只踢出清单 ⇒ 存续债少 6 只（305 vs 311）。
+  //    口径：**退市日 < 今天 才算已退市**；空或 ≥ 今天 一律算存续。
+  const _tday = todayStr();
+  return rows.filter(r => {
+    const dd = String(r.DELIST_DATE || '').slice(0, 10);
+    if (dd && dd < _tday) return false;
+    return !/^404/.test(String(r.SECURITY_CODE || ''));
+  }).map(r => ({
     code: String(r.SECURITY_CODE),
     name: r.SECURITY_NAME_ABBR || '',
     stock: r.CONVERT_STOCK_CODE || '',

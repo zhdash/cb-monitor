@@ -276,8 +276,15 @@ def load_cb_list():
         page += 1
 
     alive = []
+    today = datetime.date.today().isoformat()
     for r in rows:
-        if r.get("DELIST_DATE"):       # 有退市日期 = 已退市
+        # ⭐ v1.7.29：DELIST_DATE 是「退市日」（不是「已退市」）——
+        #   东财对**已公告强赎 / 到期待退**的债会提前填上【未来】的退市日
+        #   （2026-12-15 实测：上银 113042 填 2027-01-25、金诚 113615 填 12-23、韦尔 113616 填 12-28，
+        #     这几只当天照常成交）。原来「非空即剔除」把它们整只踢出清单 ⇒ 存续债少 6 只。
+        #   口径改为：**退市日 < 今天 才算已退市**；空或 ≥ 今天 一律算存续。
+        dd = str(r.get("DELIST_DATE") or "")[:10]
+        if dd and dd < today:
             continue
         code = r["SECURITY_CODE"]
         if code.startswith("404"):     # 404xxx = 三板/退市债：腾讯不返回行情与 K 线，

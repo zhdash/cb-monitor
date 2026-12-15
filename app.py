@@ -295,8 +295,9 @@ def _nz(v):
 
 
 def _is_redeeming(r):
-    """已公告强赎且尚未退市"""
-    if _nz(r.get("DELIST_DATE")):
+    """已公告强赎且尚未退市（退市日已过才算已退市；未来日期=已公告、仍在交易）"""
+    _dd = str(r.get("DELIST_DATE") or "")[:10]
+    if _dd and _dd < time.strftime("%Y-%m-%d"):     # v1.7.29：见 server.load_cb_list 的同名口径
         return False
     if str(r.get("EXECUTE_REASON_SH") or "") in ("4", "5"):   # 4/5=强制赎回（刚公告时只有这个）
         return True

@@ -10,7 +10,7 @@
 口径（必须与 app.html / server.py 保持一致）：
   · 来源：东财 datacenter RPT_BOND_CB_LIST，只取 4 列（代码/名称/正股/退市日）
     —— 别用 columns=ALL：单页 3.1MB，这里只用得到 4 个字段（60KB/页）。
-  · 剔除 DELIST_DATE 非空的（已退市）。
+  · 剔除 DELIST_DATE 已过的（已退市）；未来的退市日＝已公告强赎/到期，仍算存续。
   · 剔除 404xxx（三板/退市债）：腾讯行情与 5 分钟 K 线都不返回，留着只会让
     「清单条数」与「行情条数」永远对不上。
   · 输出格式：{"date": "YYYY-MM-DD", "note": "...", "list": [[code, name, stock], ...]}
@@ -62,8 +62,12 @@ def fetch_all():
 
 def build(rows):
     """过滤 → 排序 → 输出结构。"""
+    # v1.7.29：DELIST_DATE 是「退市日」不是「已退市」—— 已公告强赎/到期待退的债会提前填未来日期
+    #   （当天仍照常交易）。改成「退市日 < 今天 才算已退市」，与 server.py / app.html 同口径。
+    _today = datetime.date.today().isoformat()
     alive = [r for r in rows
-             if not r.get("DELIST_DATE") and not str(r.get("SECURITY_CODE", "")).startswith("404")]
+             if not (str(r.get("DELIST_DATE") or "")[:10] and str(r["DELIST_DATE"])[:10] < _today)
+             and not str(r.get("SECURITY_CODE", "")).startswith("404")]
     lst = sorted(([r["SECURITY_CODE"], r.get("SECURITY_NAME_ABBR") or "",
                    r.get("CONVERT_STOCK_CODE") or ""] for r in alive), key=lambda x: x[0])
     return {"date": datetime.date.today().isoformat(),
